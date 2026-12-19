@@ -13,8 +13,14 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // Give the compositor a moment to enumerate the new virtual device.
+    std::thread::sleep(std::time::Duration::from_millis(400));
     match injector.apply(&Action::Type { text: "landfall test 123".to_string() }) {
-        Ok(()) => println!("typed: landfall test 123"),
+        Ok(()) => {
+            // Let the compositor deliver the events before the device disappears.
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            println!("typed: landfall test 123");
+        }
         Err(err) => {
             eprintln!("inject: {err:?}");
             std::process::exit(1);

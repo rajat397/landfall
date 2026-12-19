@@ -47,6 +47,16 @@ impl UinputInjector {
             keys.insert(key);
         }
 
+        // The kernel drops key events for codes the device did not declare,
+        // so every key the layout can emit must be advertised.
+        for byte in 0x20u8..=0x7e {
+            if let Some((code, _)) = char_key(byte as char) {
+                keys.insert(code);
+            }
+        }
+        keys.insert(KeyCode::KEY_ENTER);
+        keys.insert(KeyCode::KEY_TAB);
+
         let mut rel = AttributeSet::<RelativeAxisCode>::new();
         rel.insert(RelativeAxisCode::REL_WHEEL);
         rel.insert(RelativeAxisCode::REL_HWHEEL);
@@ -277,6 +287,8 @@ fn push_char(out: &mut Vec<InputEvent>, c: char, shift_held: bool) -> IoResult<(
     if press_shift {
         out.push(key_event(KeyCode::KEY_LEFTSHIFT, false));
     }
+    // One frame per character: libinput consumes events per SYN_REPORT.
+    out.push(syn());
     Ok(())
 }
 
