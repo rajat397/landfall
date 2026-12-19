@@ -1,0 +1,142 @@
+//! Wayland capture: xdg-desktop-portal ScreenCast -> PipeWire via GStreamer.
+//!
+//! The portal hands back a PipeWire node id and a file descriptor; GStreamer's
+//! `pipewiresrc` consumes it and an `appsink` turns buffers into frames. This
+//! avoids depending on a PipeWire binding matching the host's version - the
+//! GStreamer plugin is built against the installed PipeWire already.
+//!
+//! The first call shows the portal's consent dialog; the user must share a
+//! screen once. Nothing is captured before that.
+
+use gstreamer as gst;
+use gstreamer::prelude::*;
+use gstreamer_app::{AppSink, AppSinkCallbacks};
+use landfall_io::{Capture, Frame, IoError, IoResult};
+use std::os::fd::{AsRawFd, OwnedFd};
+use std::sync::mpsc::{Receiver, SyncSender};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+struct Sample {
+    width: u32,
+    height: u32,
+    bytes: Vec<u8>,
+}
+
+pub struct WaylandCapture {
+    pipeline: gst::Pipeline,
+    samples: Receiver<Sample>,
+    // Kept open for the life of the pipeline; pipewiresrc uses the raw fd.
+    _portal_fd: OwnedFd,
+    width: u32,
+    height: u32,
+    seq: u64,
+}
+
+impl WaylandCapture {
+    pub fn connect() -> IoResult<Self> {
+        gst::init().map_err(other)?;
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .map_err(other)?;
+        let (node, fd, width, height) = runtime.block_on(open_portal_stream())?;
+
+        let launch = format!(
+            "pipewiresrc fd={} path={} do-timestamp=true ! videoconvert ! \
+             video/x-raw,format=RGBA ! appsink name=sink sync=false max-buffers=2 drop=true",
+            fd.as_raw_fd(),
+            node
+        );
+        let pipeline = gst::parse::launch(&launch)
+            .map_err(other)?
+            .downcast::<gst::Pipeline>()
+            .map_err(|_| IoError::Unavailable)?;
+        let sink = pipeline
+            .by_name("sink")
+            .ok_or(IoError::Unavailable)?
+            .downcast::<AppSink>()
+            .map_err(|_| IoError::Unavailable)?;
+
+        let (tx, samples): (SyncSender<Sample>, Receiver<Sample>) = std::sync::mpsc::sync_channel(2);
+        sink.set_callbacks(
+            AppSinkCallbacks::builder()
+                .new_sample(move |sink| {
+                    let sample = sink.pull_sample().map_err(|_| gst::FlowError::Error)?;
+                    let buffer = sample.buffer().ok_or(gst::FlowError::Error)?;
+                    let caps = sample.caps().ok_or(gst::FlowError::Error)?;
+                    let info = caps.structure(0).ok_or(gst::FlowError::Error)?;
+                    let width = info.get::<i32>("width").map_err(|_| gst::FlowError::Error)? as u32;
+                    let height = info.get::<i32>("height").map_err(|_| gst::FlowError::Error)? as u32;
+                    let map = buffer.map_readable().map_err(|_| gst::FlowError::Error)?;
+                    // Drop the newest sample if the consumer is behind.
+                    let _ = tx.try_send(Sample { width, height, bytes: map.as_slice().to_vec() });
+                    Ok(gst::FlowSuccess::Ok)
+                })
+                .build(),
+        );
+
+        pipeline.set_state(gst::State::Playing).map_err(other)?;
+        Ok(Self { pipeline, samples, _portal_fd: fd, width, height, seq: 0 })
+    }
+
+    /// Logical size of the captured stream, for pointer coordinate space.
+    pub fn geometry(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+}
+
+impl Capture for WaylandCapture {
+    fn next_frame(&mut self) -> IoResult<Option<Frame>> {
+        let sample = self
+            .samples
+            .recv_timeout(std::time::Duration::from_secs(10))
+            .map_err(|_| IoError::Other("capture timed out".to_string()))?;
+        self.seq += 1;
+        Ok(Some(Frame {
+            seq: self.seq,
+            width: sample.width,
+            height: sample.height,
+            bytes: sample.bytes,
+            ts_ms: now_ms(),
+        }))
+    }
+}
+
+impl Drop for WaylandCapture {
+    fn drop(&mut self) {
+        let _ = self.pipeline.set_state(gst::State::Null);
+    }
+}
+
+async fn open_portal_stream() -> IoResult<(u32, OwnedFd, u32, u32)> {
+    use ashpd::desktop::screencast::{
+        CursorMode, OpenPipeWireRemoteOptions, Screencast, SelectSourcesOptions, StartCastOptions,
+    };
+    use ashpd::desktop::CreateSessionOptions;
+
+    let proxy = Screencast::new().await.map_err(other)?;
+    let session = proxy.create_session(CreateSessionOptions::default()).await.map_err(other)?;
+    proxy
+        .select_sources(&session, SelectSourcesOptions::default().set_cursor_mode(CursorMode::EMBEDDED))
+        .await
+        .map_err(other)?;
+    let request = proxy.start(&session, None, StartCastOptions::default()).await.map_err(other)?;
+    let streams = request.response().map_err(other)?;
+    let stream = streams.streams().first().ok_or(IoError::Unavailable)?;
+    let node = stream.pipe_wire_node_id();
+    let (width, height) = stream.size().unwrap_or((1920, 1080));
+    let fd = proxy
+        .open_pipe_wire_remote(&session, OpenPipeWireRemoteOptions::default())
+        .await
+        .map_err(other)?;
+    Ok((node, fd, width.max(1) as u32, height.max(1) as u32))
+}
+
+fn now_ms() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
+}
+
+fn other(err: impl std::fmt::Debug) -> IoError {
+    IoError::Other(format!("{err:?}"))
+}

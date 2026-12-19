@@ -8,6 +8,10 @@ description = "Real OS backends for Landfall (X11 first)."
 [dependencies]
 landfall-core = { path = "../core" }
 landfall-io = { path = "../io" }
+ashpd = { version = "0.14", features = ["screencast"] }
 evdev = "0.13"
+gstreamer = "0.22"
+gstreamer-app = "0.22"
+tokio = { version = "1", features = ["rt", "time"] }
 libc = "0.2"
 x11rb = { version = "0.13", features = ["allow-unsafe-code", "shm", "xtest"] }
