@@ -197,3 +197,4 @@ source. "Ours" rows are targets until code ships.
 - XShm capture of the root succeeds (1920x1080, 8,294,400 bytes) but the pixels are entirely black (`YMIN=YAVG=YMAX=16`): the GNOME desktop is Wayland, and XWayland's root does not contain it.
 - Consequence: Wayland portal capture and uinput injection are mandatory for the real product on this host, not optional. The X11 backend is correct for X11 sessions and XWayland windows.
 - `/dev/uinput` is root-only; the udev rule is pending.
+- `xcap` 0.10 (through `pipewire`/`libspa` 0.10) does not compile against PipeWire 0.3.48: the bindings expect newer SPA symbols. Wayland capture will use GStreamer 1.20 (`pipewiresrc` is present) plus `ashpd` for the portal instead.
