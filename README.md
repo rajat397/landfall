@@ -8,6 +8,8 @@ annotations over the app, and a safety gate can stop an action before it runs.
 reimplementation of the same idea; OpenAI's Skydive is a macOS ChatGPT feature.
 
 Status: **M0 (pure core) complete.** The I/O crates are designed but not built.
+The full v0.2 design - competitive position, platform reality, MCP surface,
+safety model and milestones - is in [DESIGN.md](DESIGN.md).
 
 ## Why Rust first, not Rattle
 
