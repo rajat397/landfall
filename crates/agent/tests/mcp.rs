@@ -1,0 +1,130 @@
+//! MCP protocol behaviour over newline-delimited JSON.
+
+use landfall_agent::mcp::McpServer;
+use landfall_agent::supervisor::Supervisor;
+use landfall_core::policy::Policy;
+use landfall_io::{FakeCapture, FakeInjector, Frame};
+use serde_json::{json, Value};
+
+fn server() -> McpServer {
+    McpServer::new(
+        Supervisor::new(Policy::default()),
+        Box::new(FakeCapture::new(vec![Frame {
+            seq: 1,
+            width: 2,
+            height: 2,
+            bytes: vec![1, 2, 3, 4],
+            ts_ms: 10,
+        }])),
+        Box::new(FakeInjector::default()),
+    )
+}
+
+fn request(s: &mut McpServer, id: u64, method: &str, params: Value) -> Value {
+    let line = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}).to_string();
+    let out = s.handle_line(&line).expect("a request must get a response");
+    serde_json::from_str(&out).unwrap()
+}
+
+fn call(s: &mut McpServer, id: u64, name: &str, arguments: Value) -> Value {
+    request(s, id, "tools/call", json!({"name": name, "arguments": arguments}))
+}
+
+#[test]
+fn initialize_reports_server_info() {
+    let mut s = server();
+    let r = request(&mut s, 1, "initialize", json!({}));
+    assert_eq!(r["result"]["serverInfo"]["name"], "landfall");
+    assert!(r["result"]["protocolVersion"].is_string());
+    assert!(r["result"]["capabilities"]["tools"].is_object());
+}
+
+#[test]
+fn tools_list_matches_the_catalog() {
+    let mut s = server();
+    let r = request(&mut s, 2, "tools/list", json!({}));
+    let names: Vec<&str> = r["result"]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| t["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        names,
+        ["desktop_status", "desktop_observe", "desktop_act", "desktop_approve", "desktop_session"]
+    );
+}
+
+#[test]
+fn status_starts_idle() {
+    let mut s = server();
+    let r = call(&mut s, 3, "desktop_status", json!({}));
+    assert_eq!(r["result"]["structuredContent"]["mode"], "idle");
+}
+
+#[test]
+fn session_start_runs() {
+    let mut s = server();
+    let r = call(&mut s, 4, "desktop_session", json!({"command": "start"}));
+    assert_eq!(r["result"]["structuredContent"]["mode"], "running");
+    let r = call(&mut s, 5, "desktop_status", json!({}));
+    assert_eq!(r["result"]["structuredContent"]["mode"], "running");
+}
+
+#[test]
+fn act_asks_then_approve_injects() {
+    let mut s = server();
+    call(&mut s, 6, "desktop_session", json!({"command": "start"}));
+    let r = call(
+        &mut s,
+        7,
+        "desktop_act",
+        json!({"actions": [{"kind": "click", "x": 1, "y": 2, "button": "left", "count": 1}]}),
+    );
+    assert_eq!(r["result"]["structuredContent"]["results"][0]["approval_request"], 0);
+    let r = call(&mut s, 8, "desktop_approve", json!({"request_id": 0, "decision": "approve"}));
+    assert_eq!(r["result"]["structuredContent"]["results"][0]["injected"]["kind"], "click");
+}
+
+#[test]
+fn act_while_idle_is_blocked() {
+    let mut s = server();
+    let r = call(&mut s, 9, "desktop_act", json!({"actions": [{"kind": "wait", "ms": 1}]}));
+    assert_eq!(r["result"]["structuredContent"]["results"][0]["notice"], "blocked");
+}
+
+#[test]
+fn observe_returns_frame_metadata() {
+    let mut s = server();
+    let r = call(&mut s, 10, "desktop_observe", json!({}));
+    assert_eq!(r["result"]["structuredContent"]["seq"], 1);
+    assert_eq!(r["result"]["structuredContent"]["bytes_len"], 4);
+}
+
+#[test]
+fn unknown_method_is_an_error() {
+    let mut s = server();
+    let r = request(&mut s, 11, "does/not/exist", json!({}));
+    assert_eq!(r["error"]["code"], -32601);
+}
+
+#[test]
+fn unknown_tool_is_an_error() {
+    let mut s = server();
+    let r = call(&mut s, 12, "nope", json!({}));
+    assert_eq!(r["error"]["code"], -32601);
+}
+
+#[test]
+fn malformed_json_is_a_parse_error() {
+    let mut s = server();
+    let r: Value = serde_json::from_str(&s.handle_line("{not json").unwrap()).unwrap();
+    assert_eq!(r["error"]["code"], -32700);
+}
+
+#[test]
+fn notifications_get_no_response() {
+    let mut s = server();
+    let line = json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string();
+    assert!(s.handle_line(&line).is_none());
+}

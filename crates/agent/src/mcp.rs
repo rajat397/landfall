@@ -1,0 +1,287 @@
+//! The MCP server: newline-delimited JSON-RPC over stdio.
+//!
+//! It owns no platform code. Capture and injection arrive as trait objects, so
+//! the protocol layer is tested with fakes and the real backends are wired in
+//! by the binary. Every tool call is routed through the supervisor, which means
+//! the safety gate applies even to actions proposed from inside model-written
+//! code (Code Mode callers).
+
+use crate::supervisor::{Command, Decision, Effect, Event, Mode, Notice, Supervisor};
+use landfall_core::action::Action;
+use landfall_core::tools::ToolName;
+use landfall_io::{Capture, Injector};
+use landfall_protocol::ActionDto;
+use serde_json::{json, Value};
+use std::io::{BufRead, Write};
+
+/// MCP protocol revision this server speaks.
+pub const PROTOCOL_VERSION: &str = "2025-06-18";
+
+pub struct McpServer {
+    supervisor: Supervisor,
+    capture: Box<dyn Capture>,
+    injector: Box<dyn Injector>,
+}
+
+impl McpServer {
+    pub fn new(
+        supervisor: Supervisor,
+        capture: Box<dyn Capture>,
+        injector: Box<dyn Injector>,
+    ) -> Self {
+        Self { supervisor, capture, injector }
+    }
+
+    /// Handle one JSON-RPC line. Returns a response line, or `None` for
+    /// notifications (which have no `id`).
+    pub fn handle_line(&mut self, line: &str) -> Option<String> {
+        let value: Value = match serde_json::from_str(line) {
+            Ok(value) => value,
+            Err(_) => return Some(error_response(Value::Null, -32700, "parse error")),
+        };
+        let id = value.get("id").cloned();
+        let method = match value.get("method").and_then(Value::as_str) {
+            Some(method) => method.to_string(),
+            None => {
+                return id.map(|id| error_response(id, -32600, "invalid request"));
+            }
+        };
+        let params = value.get("params").cloned().unwrap_or(Value::Null);
+        let outcome = self.dispatch(&method, params);
+        let id = id?;
+        Some(match outcome {
+            Ok(result) => json!({"jsonrpc": "2.0", "id": id, "result": result}).to_string(),
+            Err((code, message)) => error_response(id, code, &message),
+        })
+    }
+
+    /// Serve until EOF. Each response is flushed before the next read.
+    pub fn serve<R: BufRead, W: Write>(
+        &mut self,
+        mut reader: R,
+        mut writer: W,
+    ) -> std::io::Result<()> {
+        let mut line = String::new();
+        loop {
+            line.clear();
+            if reader.read_line(&mut line)? == 0 {
+                return Ok(());
+            }
+            let trimmed = line.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some(response) = self.handle_line(trimmed) {
+                writeln!(writer, "{response}")?;
+                writer.flush()?;
+            }
+        }
+    }
+
+    fn dispatch(&mut self, method: &str, params: Value) -> Result<Value, (i64, String)> {
+        match method {
+            "initialize" => Ok(json!({
+                "protocolVersion": PROTOCOL_VERSION,
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "landfall", "version": env!("CARGO_PKG_VERSION")},
+            })),
+            "ping" => Ok(json!({})),
+            "tools/list" => Ok(json!({"tools": tool_definitions()})),
+            "tools/call" => self.call_tool(params),
+            other => Err((-32601, format!("method not found: {other}"))),
+        }
+    }
+
+    fn call_tool(&mut self, params: Value) -> Result<Value, (i64, String)> {
+        let name = params
+            .get("name")
+            .and_then(Value::as_str)
+            .ok_or((-32602, "missing tool name".to_string()))?
+            .to_string();
+        let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+        let structured = match name.as_str() {
+            "desktop_status" => json!({
+                "mode": mode_str(self.supervisor.mode()),
+                "pending": self.supervisor.pending(),
+                "tools": ToolName::ALL.iter().map(|t| t.as_str()).collect::<Vec<_>>(),
+            }),
+            "desktop_session" => {
+                let command = match args.get("command").and_then(Value::as_str) {
+                    Some("start") => Command::Start,
+                    Some("pause") => Command::Pause,
+                    Some("resume") => Command::Resume,
+                    Some("stop") => Command::Stop,
+                    Some("panic") => Command::Panic,
+                    Some(other) => return Err((-32602, format!("unknown command {other:?}"))),
+                    None => return Err((-32602, "missing command".to_string())),
+                };
+                let effects = self.supervisor.handle(Event::Command(command));
+                let results = self.run_effects(effects);
+                json!({"mode": mode_str(self.supervisor.mode()), "results": results})
+            }
+            "desktop_act" => {
+                let actions = parse_actions(&args)?;
+                let effects = self.supervisor.handle(Event::Proposal(actions));
+                let results = self.run_effects(effects);
+                json!({"mode": mode_str(self.supervisor.mode()), "results": results})
+            }
+            "desktop_approve" => {
+                let request_id = args
+                    .get("request_id")
+                    .and_then(Value::as_u64)
+                    .ok_or((-32602, "missing request_id".to_string()))?;
+                let decision = match args.get("decision").and_then(Value::as_str) {
+                    Some("approve") => Decision::Approve,
+                    Some("deny") => Decision::Deny,
+                    Some(other) => return Err((-32602, format!("unknown decision {other:?}"))),
+                    None => return Err((-32602, "missing decision".to_string())),
+                };
+                let effects = self.supervisor.handle(Event::Approval { request_id, decision });
+                let results = self.run_effects(effects);
+                json!({"mode": mode_str(self.supervisor.mode()), "results": results})
+            }
+            "desktop_observe" => match self.capture.next_frame() {
+                Ok(Some(frame)) => json!({
+                    "seq": frame.seq,
+                    "width": frame.width,
+                    "height": frame.height,
+                    "ts_ms": frame.ts_ms,
+                    "bytes_len": frame.bytes.len(),
+                }),
+                Ok(None) => json!({"frame": null}),
+                Err(err) => json!({"error": format!("{err:?}")}),
+            },
+            other => return Err((-32601, format!("unknown tool: {other}"))),
+        };
+        Ok(json!({
+            "content": [{"type": "text", "text": structured.to_string()}],
+            "structuredContent": structured,
+            "isError": false,
+        }))
+    }
+
+    fn run_effects(&mut self, effects: Vec<Effect>) -> Value {
+        let mut out = Vec::new();
+        for effect in effects {
+            match effect {
+                Effect::Inject(action) => {
+                    let encoded = encode_action(&action);
+                    match self.injector.apply(&action) {
+                        Ok(()) => out.push(json!({"injected": encoded})),
+                        Err(err) => {
+                            out.push(json!({"error": format!("{err:?}")}));
+                            break;
+                        }
+                    }
+                }
+                Effect::AskApproval { request_id, actions } => out.push(json!({
+                    "approval_request": request_id,
+                    "actions": actions.iter().map(encode_action).collect::<Vec<_>>(),
+                })),
+                Effect::Notice(notice) => out.push(json!({"notice": notice_str(&notice)})),
+            }
+        }
+        Value::Array(out)
+    }
+}
+
+fn encode_action(action: &Action) -> Value {
+    serde_json::to_value(ActionDto::from(action)).unwrap_or(Value::Null)
+}
+
+fn parse_actions(args: &Value) -> Result<Vec<Action>, (i64, String)> {
+    let items = args
+        .get("actions")
+        .and_then(Value::as_array)
+        .ok_or((-32602, "actions must be an array".to_string()))?;
+    let mut actions = Vec::with_capacity(items.len());
+    for item in items {
+        let dto: ActionDto = serde_json::from_value(item.clone())
+            .map_err(|err| (-32602, format!("bad action: {err}")))?;
+        actions.push(dto.to_core().map_err(|err| (-32602, err))?);
+    }
+    Ok(actions)
+}
+
+fn mode_str(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Idle => "idle",
+        Mode::Running => "running",
+        Mode::Paused => "paused",
+        Mode::Stopped => "stopped",
+    }
+}
+
+fn notice_str(notice: &Notice) -> &'static str {
+    match notice {
+        Notice::Running => "running",
+        Notice::Paused => "paused",
+        Notice::Stopped => "stopped",
+        Notice::Blocked => "blocked",
+        Notice::ProposalEmpty => "proposal_empty",
+        Notice::ApprovalDenied => "approval_denied",
+        Notice::ApprovalTimedOut => "approval_timed_out",
+        Notice::ApprovalCancelled => "approval_cancelled",
+    }
+}
+
+fn empty_schema() -> Value {
+    json!({"type": "object", "properties": {}, "additionalProperties": false})
+}
+
+/// One definition per catalog entry, so `tools/list` can never drift from
+/// `ToolName::ALL`.
+fn tool_definitions() -> Value {
+    Value::Array(
+        ToolName::ALL
+            .iter()
+            .map(|tool| {
+                let (description, schema) = match tool {
+                    ToolName::Status => (
+                        "Report the session mode, any pending approval request, and the tool list.",
+                        empty_schema(),
+                    ),
+                    ToolName::Observe => (
+                        "Capture the next screen frame and return its metadata.",
+                        empty_schema(),
+                    ),
+                    ToolName::Act => (
+                        "Propose a batch of input actions. Each action passes the safety gate; the whole batch runs only if every action is allowed.",
+                        json!({
+                            "type": "object",
+                            "properties": {"actions": {"type": "array", "items": {"type": "object"}, "minItems": 1}},
+                            "required": ["actions"],
+                            "additionalProperties": false
+                        }),
+                    ),
+                    ToolName::Approve => (
+                        "Approve or deny a pending action request by id.",
+                        json!({
+                            "type": "object",
+                            "properties": {
+                                "request_id": {"type": "integer", "minimum": 0},
+                                "decision": {"type": "string", "enum": ["approve", "deny"]}
+                            },
+                            "required": ["request_id", "decision"],
+                            "additionalProperties": false
+                        }),
+                    ),
+                    ToolName::Session => (
+                        "Start, pause, resume, stop or panic the desktop session.",
+                        json!({
+                            "type": "object",
+                            "properties": {"command": {"type": "string", "enum": ["start", "pause", "resume", "stop", "panic"]}},
+                            "required": ["command"],
+                            "additionalProperties": false
+                        }),
+                    ),
+                };
+                json!({"name": tool.as_str(), "description": description, "inputSchema": schema})
+            })
+            .collect(),
+    )
+}
+
+fn error_response(id: Value, code: i64, message: &str) -> String {
+    json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()
+}

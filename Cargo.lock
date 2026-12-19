@@ -13,6 +13,9 @@ name = "landfall-agent"
 version = "0.1.0"
 dependencies = [
  "landfall-core",
+ "landfall-io",
+ "landfall-protocol",
+ "serde_json",
 ]
 
 [[package]]
