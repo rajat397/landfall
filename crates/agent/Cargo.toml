@@ -1,0 +1,9 @@
+[package]
+name = "landfall-agent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Session supervisor for Landfall: a pure state machine over the safety gate."
+
+[dependencies]
+landfall-core = { path = "../core" }
