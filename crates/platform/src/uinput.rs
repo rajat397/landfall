@@ -150,15 +150,22 @@ pub fn events_for(action: &Action, width: u32, height: u32) -> IoResult<Vec<Inpu
             }
         }
         Action::Key { key, modifiers } => {
-            let code = named(*key)
-                .ok_or_else(|| IoError::Other("uinput has no layout table for this key yet".into()))?;
             out.extend(modifier_events(*modifiers, true));
-            out.push(key_event(code, true));
-            out.push(key_event(code, false));
+            match key {
+                KeyAction::Char(c) => push_char(&mut out, *c, modifiers.shift)?,
+                _ => {
+                    let code = named(*key)
+                        .ok_or_else(|| IoError::Other("uinput has no keycode for this key".into()))?;
+                    out.push(key_event(code, true));
+                    out.push(key_event(code, false));
+                }
+            }
             out.extend(modifier_events(*modifiers, false));
         }
-        Action::Type { .. } => {
-            return Err(IoError::Other("uinput text typing needs a layout table; not implemented yet".into()))
+        Action::Type { text } => {
+            for ch in text.chars() {
+                push_char(&mut out, ch, false)?;
+            }
         }
         Action::Wait { ms } => {
             // Waiting is not an input event; the caller sleeps.
@@ -169,6 +176,108 @@ pub fn events_for(action: &Action, width: u32, height: u32) -> IoResult<Vec<Inpu
     }
     out.push(syn());
     Ok(out)
+}
+
+/// US-layout keycode for a character, and whether Shift is needed.
+fn char_key(c: char) -> Option<(KeyCode, bool)> {
+    // Linux keycodes are not contiguous, so letters are listed explicitly.
+    let letter = match c.to_ascii_lowercase() {
+        'a' => Some(KeyCode::KEY_A),
+        'b' => Some(KeyCode::KEY_B),
+        'c' => Some(KeyCode::KEY_C),
+        'd' => Some(KeyCode::KEY_D),
+        'e' => Some(KeyCode::KEY_E),
+        'f' => Some(KeyCode::KEY_F),
+        'g' => Some(KeyCode::KEY_G),
+        'h' => Some(KeyCode::KEY_H),
+        'i' => Some(KeyCode::KEY_I),
+        'j' => Some(KeyCode::KEY_J),
+        'k' => Some(KeyCode::KEY_K),
+        'l' => Some(KeyCode::KEY_L),
+        'm' => Some(KeyCode::KEY_M),
+        'n' => Some(KeyCode::KEY_N),
+        'o' => Some(KeyCode::KEY_O),
+        'p' => Some(KeyCode::KEY_P),
+        'q' => Some(KeyCode::KEY_Q),
+        'r' => Some(KeyCode::KEY_R),
+        's' => Some(KeyCode::KEY_S),
+        't' => Some(KeyCode::KEY_T),
+        'u' => Some(KeyCode::KEY_U),
+        'v' => Some(KeyCode::KEY_V),
+        'w' => Some(KeyCode::KEY_W),
+        'x' => Some(KeyCode::KEY_X),
+        'y' => Some(KeyCode::KEY_Y),
+        'z' => Some(KeyCode::KEY_Z),
+        _ => None,
+    };
+    if let Some(code) = letter {
+        return Some((code, c.is_ascii_uppercase()));
+    }
+    let (code, shift) = match c {
+        '1' => (KeyCode::KEY_1, false),
+        '!' => (KeyCode::KEY_1, true),
+        '2' => (KeyCode::KEY_2, false),
+        '@' => (KeyCode::KEY_2, true),
+        '3' => (KeyCode::KEY_3, false),
+        '#' => (KeyCode::KEY_3, true),
+        '4' => (KeyCode::KEY_4, false),
+        '$' => (KeyCode::KEY_4, true),
+        '5' => (KeyCode::KEY_5, false),
+        '%' => (KeyCode::KEY_5, true),
+        '6' => (KeyCode::KEY_6, false),
+        '^' => (KeyCode::KEY_6, true),
+        '7' => (KeyCode::KEY_7, false),
+        '&' => (KeyCode::KEY_7, true),
+        '8' => (KeyCode::KEY_8, false),
+        '*' => (KeyCode::KEY_8, true),
+        '9' => (KeyCode::KEY_9, false),
+        '(' => (KeyCode::KEY_9, true),
+        '0' => (KeyCode::KEY_0, false),
+        ')' => (KeyCode::KEY_0, true),
+        ' ' => (KeyCode::KEY_SPACE, false),
+        '-' => (KeyCode::KEY_MINUS, false),
+        '_' => (KeyCode::KEY_MINUS, true),
+        '=' => (KeyCode::KEY_EQUAL, false),
+        '+' => (KeyCode::KEY_EQUAL, true),
+        '[' => (KeyCode::KEY_LEFTBRACE, false),
+        '{' => (KeyCode::KEY_LEFTBRACE, true),
+        ']' => (KeyCode::KEY_RIGHTBRACE, false),
+        '}' => (KeyCode::KEY_RIGHTBRACE, true),
+        '\\' => (KeyCode::KEY_BACKSLASH, false),
+        '|' => (KeyCode::KEY_BACKSLASH, true),
+        ';' => (KeyCode::KEY_SEMICOLON, false),
+        ':' => (KeyCode::KEY_SEMICOLON, true),
+        '\'' => (KeyCode::KEY_APOSTROPHE, false),
+        '"' => (KeyCode::KEY_APOSTROPHE, true),
+        ',' => (KeyCode::KEY_COMMA, false),
+        '<' => (KeyCode::KEY_COMMA, true),
+        '.' => (KeyCode::KEY_DOT, false),
+        '>' => (KeyCode::KEY_DOT, true),
+        '/' => (KeyCode::KEY_SLASH, false),
+        '?' => (KeyCode::KEY_SLASH, true),
+        '`' => (KeyCode::KEY_GRAVE, false),
+        '~' => (KeyCode::KEY_GRAVE, true),
+        '\n' => (KeyCode::KEY_ENTER, false),
+        '\t' => (KeyCode::KEY_TAB, false),
+        _ => return None,
+    };
+    Some((code, shift))
+}
+
+/// Emit a character, pressing Shift only if it is needed and not already held.
+fn push_char(out: &mut Vec<InputEvent>, c: char, shift_held: bool) -> IoResult<()> {
+    let (code, needs_shift) =
+        char_key(c).ok_or_else(|| IoError::Other(format!("no US-layout key for {c:?}")))?;
+    let press_shift = needs_shift && !shift_held;
+    if press_shift {
+        out.push(key_event(KeyCode::KEY_LEFTSHIFT, true));
+    }
+    out.push(key_event(code, true));
+    out.push(key_event(code, false));
+    if press_shift {
+        out.push(key_event(KeyCode::KEY_LEFTSHIFT, false));
+    }
+    Ok(())
 }
 
 fn clamp(value: u32, max: u32) -> i32 {
@@ -244,13 +353,20 @@ mod tests {
     }
 
     #[test]
-    fn char_typing_fails_closed_for_now() {
-        assert!(events_for(&Action::Type { text: "hi".into() }, 100, 100).is_err());
-        assert!(events_for(
-            &Action::Key { key: KeyAction::Char('a'), modifiers: Modifiers::default() },
-            100,
-            100
-        )
-        .is_err());
+    fn ascii_typing_maps_to_a_us_layout() {
+        let events = events_for(&Action::Type { text: "Hi!".into() }, 100, 100).unwrap();
+        let codes: Vec<u16> = events.iter().map(|e| e.code()).collect();
+        // "H" = shift, H, H, shift; "i" = I, I; "!" = shift, 1, 1, shift.
+        assert_eq!(codes[0], KeyCode::KEY_LEFTSHIFT.0);
+        assert_eq!(codes[1], KeyCode::KEY_H.0);
+        assert_eq!(codes[3], KeyCode::KEY_LEFTSHIFT.0);
+        assert_eq!(codes[4], KeyCode::KEY_I.0);
+        assert_eq!(codes[6], KeyCode::KEY_LEFTSHIFT.0);
+        assert_eq!(codes[7], KeyCode::KEY_1.0);
+    }
+
+    #[test]
+    fn unsupported_characters_fail_closed() {
+        assert!(events_for(&Action::Type { text: "é".into() }, 100, 100).is_err());
     }
 }
