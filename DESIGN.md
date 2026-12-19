@@ -190,3 +190,10 @@ source. "Ours" rows are targets until code ships.
 5. **Approval surface:** terminal card first (ratatui), plus a small egui popup; fall back to the terminal when Wayland refuses to raise the popup.
 6. **Model loop:** request/response VLM first behind a provider trait; a realtime backend can be added later.
 7. **End-to-end tests:** the user chose the real desktop, supervised. Mitigations are therefore mandatory: hard kill switch, bounded action batches, and no unattended runs.
+
+## 16. Measured platform findings (2026-12-20, this host)
+
+- `GetImage` on the XWayland root returns `BadMatch` (confirmed with an independent C probe, root `0x3c6`, viewable, depth 24). MIT-SHM `ShmGetImage` works, so the X11 backend captures through XShm.
+- XShm capture of the root succeeds (1920x1080, 8,294,400 bytes) but the pixels are entirely black (`YMIN=YAVG=YMAX=16`): the GNOME desktop is Wayland, and XWayland's root does not contain it.
+- Consequence: Wayland portal capture and uinput injection are mandatory for the real product on this host, not optional. The X11 backend is correct for X11 sessions and XWayland windows.
+- `/dev/uinput` is root-only; the udev rule is pending.
