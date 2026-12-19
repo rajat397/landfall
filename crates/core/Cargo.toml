@@ -1,8 +1,8 @@
 [package]
-name = "open-skydive-core"
+name = "landfall-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure, dependency-free safety and action core for open-skydive (Rattle-verifiable target)."
+description = "Pure, dependency-free safety and action core for landfall (Rattle-verifiable target)."
 
 [dependencies]

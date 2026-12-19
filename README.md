@@ -1,11 +1,12 @@
-# open-skydive
+# landfall
 
 A Linux computer-use agent in the spirit of OpenAI's Skydive: you describe a task
 by voice or text, the agent sees your screen, clicks/types/scrolls for you, draws
 annotations over the app, and a safety gate can stop an action before it runs.
 
-**Not affiliated with OpenAI.** "Skydive" here is a working name for a Linux
-reimplementation of the same idea; OpenAI's Skydive is a macOS ChatGPT feature.
+**Not affiliated with OpenAI.** Landfall is an independent Linux
+reimplementation of the computer-use idea; OpenAI's Skydive is a macOS ChatGPT
+feature.
 
 Status: **M0 (pure core) complete.** The I/O crates are designed but not built.
 The full v0.2 design - competitive position, platform reality, MCP surface,

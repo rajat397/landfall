@@ -1,10 +1,10 @@
-//! Versioned wire format for open-skydive.
+//! Versioned wire format for landfall.
 //!
 //! The agent, analyzer and CLI speak this format over HTTP/JSON. Versioning is
 //! explicit and decoding rejects unknown versions instead of guessing.
 
 use serde::{Deserialize, Serialize};
-use open_skydive_core::action::{Action, Button, Key, Modifiers};
+use landfall_core::action::{Action, Button, Key, Modifiers};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 

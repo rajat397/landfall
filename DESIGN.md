@@ -1,4 +1,4 @@
-# open-skydive - design v0.2
+# landfall - design v0.2
 
 Status: design, 2026-12-20. Supersedes the HLD summary in `~/intent-work`.
 Code: M0 (pure core + wire format) is implemented and tested.
@@ -9,12 +9,13 @@ A Linux computer-use agent: the user speaks or types a task, a model sees the
 screen, and the agent clicks, types, scrolls and annotates - behind a safety gate
 that can stop an action before it runs. Two ways to use it:
 
-1. **Standalone**: open-skydive plans and acts, using a model key you provide.
-2. **MCP mode**: opencode, Claude Code, Codex or Cursor plans; open-skydive is
+1. **Standalone**: landfall plans and acts, using a model key you provide.
+2. **MCP mode**: opencode, Claude Code, Codex or Cursor plans; landfall is
    the eyes, hands and gate. No key is needed by us in this mode.
 
-We are not affiliated with OpenAI. "Open Skydive" is also the name of an
-unrelated Apache-2.0 project, so a public release should qualify the name.
+We are not affiliated with OpenAI. The earlier working name "Open Skydive"
+collides with an unrelated Apache-2.0 project, which is why the project is now
+called Landfall.
 
 ## 2. What "better than Skydive" means
 
@@ -94,8 +95,8 @@ wins.
 | `desktop_session` | start/pause/resume/stop/panic | state | panic ends the session |
 
 Keys never travel in tool arguments. Standalone mode reads
-`OPEN_SKYDIVE_PROVIDER` plus that provider's env var, or
-`~/.config/open-skydive/config.toml` pointing at the keyring.
+`LANDFALL_PROVIDER` plus that provider's env var, or
+`~/.config/landfall/config.toml` pointing at the keyring.
 
 ## 7. Safety model
 
