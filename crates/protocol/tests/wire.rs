@@ -1,7 +1,7 @@
 //! Golden round-trip tests for the wire format (M0 acceptance).
 
-use skydive_core::action::{Action, Button, Key, Modifiers};
-use skydive_protocol::{ActionDto, AudioChunk, Envelope, Event, FrameMeta, PROTOCOL_VERSION};
+use open_skydive_core::action::{Action, Button, Key, Modifiers};
+use open_skydive_protocol::{ActionDto, AudioChunk, Envelope, Event, FrameMeta, PROTOCOL_VERSION};
 
 #[test]
 fn envelope_round_trips() {

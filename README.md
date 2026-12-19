@@ -1,4 +1,4 @@
-# skydive-linux
+# open-skydive
 
 A Linux computer-use agent in the spirit of OpenAI's Skydive: you describe a task
 by voice or text, the agent sees your screen, clicks/types/scrolls for you, draws

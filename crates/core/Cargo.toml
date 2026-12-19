@@ -1,8 +1,8 @@
 [package]
-name = "skydive-core"
+name = "open-skydive-core"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Pure, dependency-free safety and action core for skydive-linux (Rattle-verifiable target)."
+description = "Pure, dependency-free safety and action core for open-skydive (Rattle-verifiable target)."
 
 [dependencies]

@@ -4,8 +4,8 @@
 //! the intended public API and are expected to fail (RED) until the modules
 //! exist.
 
-use skydive_core::action::{classify, Action, Button, Key, Modifiers};
-use skydive_core::policy::{decide, Approval, Policy, Risk, SessionState, Verdict};
+use open_skydive_core::action::{classify, Action, Button, Key, Modifiers};
+use open_skydive_core::policy::{decide, Approval, Policy, Risk, SessionState, Verdict};
 
 fn click() -> Action {
     Action::Click { x: 10, y: 20, button: Button::Left, count: 1 }

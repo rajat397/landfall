@@ -1,13 +1,13 @@
 [package]
-name = "skydive-protocol"
+name = "open-skydive-protocol"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
-description = "Versioned wire types shared by the skydive-linux agent, analyzer and CLI."
+description = "Versioned wire types shared by the open-skydive agent, analyzer and CLI."
 
 [dependencies]
 serde = { version = "1", features = ["derive"] }
-skydive-core = { path = "../core" }
+open-skydive-core = { path = "../core" }
 
 [dev-dependencies]
 serde_json = "1"

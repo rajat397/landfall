@@ -1,10 +1,10 @@
-//! Versioned wire format for skydive-linux.
+//! Versioned wire format for open-skydive.
 //!
 //! The agent, analyzer and CLI speak this format over HTTP/JSON. Versioning is
 //! explicit and decoding rejects unknown versions instead of guessing.
 
 use serde::{Deserialize, Serialize};
-use skydive_core::action::{Action, Button, Key, Modifiers};
+use open_skydive_core::action::{Action, Button, Key, Modifiers};
 
 pub const PROTOCOL_VERSION: u32 = 1;
 

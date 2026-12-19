@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! Pure core of skydive-linux.
+//! Pure core of open-skydive.
 //!
 //! This crate has no I/O, no clock, no randomness and no dependencies, so it
 //! can be specified and verified in Rattle later. Everything that touches the
