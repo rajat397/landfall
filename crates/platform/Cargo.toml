@@ -8,5 +8,6 @@ description = "Real OS backends for Landfall (X11 first)."
 [dependencies]
 landfall-core = { path = "../core" }
 landfall-io = { path = "../io" }
+evdev = "0.13"
 libc = "0.2"
 x11rb = { version = "0.13", features = ["allow-unsafe-code", "shm", "xtest"] }
