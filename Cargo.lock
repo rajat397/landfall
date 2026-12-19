@@ -13,6 +13,13 @@ name = "landfall-core"
 version = "0.1.0"
 
 [[package]]
+name = "landfall-io"
+version = "0.1.0"
+dependencies = [
+ "landfall-core",
+]
+
+[[package]]
 name = "landfall-protocol"
 version = "0.1.0"
 dependencies = [

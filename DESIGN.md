@@ -180,3 +180,13 @@ property before the Rust implementation is retired.
 We could not inspect OpenAI's Skydive (closed, macOS-only, no artifact here), so
 its rows are documented claims from OpenAI and the press. freefall was read from
 source. "Ours" rows are targets until code ships.
+
+## 15. Decisions locked (2026-12-20)
+
+1. **Full product, not a toy.** Top-1% quality bar; CI convenience is not a reason to cut scope.
+2. **MCP mode first.** Research on Code Mode (Cloudflare, Anthropic, independent benchmarks) shows it is a calling pattern on top of MCP, not a replacement. Our catalog is small and hosts such as opencode already implement Code Mode, so we keep MCP as the surface and design for code-mode callers: typed, compact outputs, idempotent calls, and the gate below the tool boundary.
+3. **Input access:** the user adds the `/dev/uinput` udev rule (root-only today; passwordless sudo unavailable here).
+4. **MCP access:** AgentID (`~/agentid-core`, Go) wraps our stdio server via `agentid wrap` as the authorization boundary, with signed receipts. Landfall opens no network listener; a per-session owner token is the fallback when AgentID is absent.
+5. **Approval surface:** terminal card first (ratatui), plus a small egui popup; fall back to the terminal when Wayland refuses to raise the popup.
+6. **Model loop:** request/response VLM first behind a provider trait; a realtime backend can be added later.
+7. **End-to-end tests:** the user chose the real desktop, supervised. Mitigations are therefore mandatory: hard kill switch, bounded action batches, and no unattended runs.
