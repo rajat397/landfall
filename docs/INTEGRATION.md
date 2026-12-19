@@ -1,0 +1,62 @@
+# Using Landfall with a coding agent
+
+Landfall speaks MCP over stdio. Any MCP client (opencode, Claude Code, Codex,
+Cursor) can spawn it; the client's model plans, Landfall provides screen access,
+input and the safety gate.
+
+## 1. Plain MCP (no authorization layer)
+
+The server command is:
+
+```sh
+/home/rajat/projects/landfall/target/debug/landfall mcp
+```
+
+- On Wayland it captures through the ScreenCast portal and injects through
+  uinput (needs the udev rule and the `input` group).
+- On X11 it uses XShm capture and XTest injection.
+- It opens no network listener.
+
+In an MCP client's config, register it as a local/stdio server whose command is
+the path above with the single argument `mcp`. The exact JSON key differs per
+client and version - check your client's MCP docs rather than copying a snippet
+that may be stale.
+
+On first use the portal asks you to share a screen. Nothing is captured before
+you agree.
+
+## 2. With AgentID (authorization + receipts)
+
+AgentID wraps a downstream MCP server, checks each call against a signed
+mandate, and records a receipt. Its own docs (`~/agentid-core/docs/TRY-IT.md`)
+show the verified stdio pattern:
+
+```sh
+# build once
+cd ~/agentid-core && go build -o /tmp/landfall-test/bin/agentid ./cmd/agentid
+
+# wrap Landfall (config file shape is in TRY-IT.md, "Level 2")
+TRYIT_DOWNSTREAM_TOKEN=tryit-secret /tmp/landfall-test/bin/agentid wrap \
+    --config /tmp/landfall-test/mcp.json \
+    -- /home/rajat/projects/landfall/target/debug/landfall mcp
+```
+
+The client then talks to the AgentID wrapper, never to Landfall directly.
+Credentials stay at the gate; Landfall sees only authorized calls.
+
+## 3. Tool surface
+
+| Tool | Side effect | Notes |
+|---|---|---|
+| `desktop_status` | none | mode, pending approval, tool list |
+| `desktop_observe` | screen capture | frame metadata (pixels next) |
+| `desktop_act` | input injection | whole batch gated; one blocked action blocks all |
+| `desktop_approve` | none | approve/deny a pending request id |
+| `desktop_session` | session state | start/pause/resume/stop/panic |
+
+## 4. Safety expectations
+
+- R2/R3 actions wait for approval; an approval timeout denies.
+- Any physical mouse/keyboard input pauses the session and cancels a pending
+  approval.
+- `desktop_session panic` halts everything.
