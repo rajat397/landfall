@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Landfall + opencode - setup steps</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 780px; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.1rem; margin-top: 2rem; }
+  pre { background: #1113; padding: .8rem 1rem; border-radius: 8px; overflow-x: auto; position: relative; }
+  code { font-family: ui-monospace, monospace; }
+  .note { border-left: 4px solid #2563eb; padding: .6rem 1rem; background: #2563eb22; }
+  .warn { border-left: 4px solid #d97706; padding: .6rem 1rem; background: #d9770622; }
+  button { position: absolute; top: .4rem; right: .4rem; font-size: .75rem; padding: .2rem .5rem; cursor: pointer; }
+  li { margin: .35rem 0; }
+</style>
+</head>
+<body>
+<h1>Landfall + opencode: exact steps</h1>
+<p>Current state: the <code>landfall</code> MCP entry exists in
+<code>~/.config/opencode/opencode.jsonc</code> but is disabled. The udev rule is in
+place; your login session still needs the <code>input</code> group.</p>
+
+<h2>Step 1 - save your work, then log out and back in</h2>
+<p>This closes every app, including opencode. It is the only way the new
+<code>input</code> group applies to newly started processes.</p>
+
+<h2>Step 2 - after login, check the group</h2>
+<pre><code>id -nG | grep -q input &amp;&amp; echo "input group ok"</code><button data-copy>copy</button></pre>
+<p>Expected: <code>input group ok</code>. Also check the device:</p>
+<pre><code>ls -l /dev/uinput</code><button data-copy>copy</button></pre>
+<p>Expected: <code>crw-rw---- 1 root input ... /dev/uinput</code>.</p>
+
+<h2>Step 3 - enable the server</h2>
+<pre><code>bash ~/projects/landfall/scripts/enable-opencode.sh true</code><button data-copy>copy</button></pre>
+<p>It flips only the <code>landfall</code> entry, backs up the config, and
+re-validates that the file still parses.</p>
+
+<h2>Step 4 - start opencode again</h2>
+<pre><code>opencode</code><button data-copy>copy</button></pre>
+
+<h2>Step 5 - first use (consent)</h2>
+<p>Ask opencode to call <code>desktop_status</code>, then <code>desktop_observe</code>.
+A "Share your screen" dialog appears: pick a screen and click <b>Share</b>.
+Nothing is captured before you do.</p>
+
+<h2>Step 6 - test typing (supervised)</h2>
+<p>Open a text editor, click into it, and ask opencode to call
+<code>desktop_act</code> with a harmless <code>type</code> action. Watch it.
+Move the mouse or press Esc twice to stop.</p>
+
+<h2>Turn it off again</h2>
+<pre><code>bash ~/projects/landfall/scripts/enable-opencode.sh false</code><button data-copy>copy</button></pre>
+
+<div class="note">Why the agent cannot do steps 1 and 5 itself: a re-login would
+kill the session it runs in, and the portal consent is a click that only a
+human may make.</div>
+
+<div class="warn">Only share a screen when you are at the keyboard. The agent
+can see whatever is shared.</div>
+
+<script>
+for (const b of document.querySelectorAll('[data-copy]')) {
+  b.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(b.parentElement.querySelector('code').innerText);
+    b.textContent = 'copied';
+    setTimeout(() => (b.textContent = 'copy'), 1200);
+  });
+}
+</script>
+</body>
+</html>
