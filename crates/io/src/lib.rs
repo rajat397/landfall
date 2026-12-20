@@ -54,6 +54,19 @@ pub enum IoError {
     Other(String),
 }
 
+impl std::fmt::Display for IoError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            IoError::Unavailable => write!(f, "the backend is not available on this host"),
+            IoError::PermissionDenied => write!(f, "permission denied"),
+            IoError::Closed => write!(f, "the stream or device ended"),
+            IoError::Other(text) => write!(f, "{text}"),
+        }
+    }
+}
+
+impl std::error::Error for IoError {}
+
 pub type IoResult<T> = Result<T, IoError>;
 
 pub trait Capture {

@@ -60,6 +60,10 @@ impl X11 {
         let screen = &conn.setup().roots[screen_num];
         let root = screen.root;
         let geom = conn.get_geometry(root).map_err(other)?.reply().map_err(other)?;
+        // The SHM buffer assumes four bytes per pixel.
+        if screen.root_depth != 24 && screen.root_depth != 32 {
+            return Err(IoError::Unavailable);
+        }
 
         let min = conn.setup().min_keycode;
         let max = conn.setup().max_keycode;
@@ -192,7 +196,15 @@ fn keysym(key: Key) -> u32 {
         Key::PageUp => 0xff55,
         Key::PageDown => 0xff56,
         Key::Function(n) => 0xffbeu32 + u32::from(n.saturating_sub(1)),
-        Key::Char(c) => c as u32,
+        Key::Char(c) => {
+            let code = c as u32;
+            // Latin-1 keysyms equal the code point; everything else is offset.
+            if code > 0x7f {
+                0x0100_0000 | code
+            } else {
+                code
+            }
+        }
     }
 }
 
@@ -290,6 +302,12 @@ mod tests {
     #[test]
     fn bgrx_becomes_rgba() {
         assert_eq!(bgrx_to_rgba(&[1, 2, 3, 0, 4, 5, 6, 9]), vec![3, 2, 1, 255, 6, 5, 4, 255]);
+    }
+
+    #[test]
+    fn non_ascii_keysym_is_offset() {
+        assert_eq!(keysym(Key::Char('é')), 0x0100_00e9);
+        assert_eq!(keysym(Key::Char('a')), 0x61);
     }
 }
 
