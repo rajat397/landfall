@@ -44,6 +44,19 @@ TRYIT_DOWNSTREAM_TOKEN=tryit-secret /tmp/landfall-test/bin/agentid wrap \
 The client then talks to the AgentID wrapper, never to Landfall directly.
 Credentials stay at the gate; Landfall sees only authorized calls.
 
+Verified 2026-12-20 with `agentid mint-dev` and `agentid wrap -- landfall mcp`:
+all five `desktop_*` tools mapped, but since the dev delegation does not
+permit `landfall` actions, `desktop_status` was denied with a signed receipt
+and the Landfall child process saw nothing (empty stderr). That is the
+boundary's deny-by-default behaviour working. Permitting the tools needs a
+signed mandate.
+
+Proposed mandate policy (needs the owner's approval):
+- `desktop.status`, `desktop.observe`: read, allowed.
+- `desktop.act`: side effect, always requires approval.
+- `desktop.session`: write, allowed (panic must stay reachable).
+- `desktop.approve`: not mapped at all - the approval channel is human-only.
+
 ## 3. Tool surface
 
 | Tool | Side effect | Notes |
