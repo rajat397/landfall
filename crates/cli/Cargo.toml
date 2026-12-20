@@ -14,3 +14,4 @@ landfall-agent = { path = "../agent" }
 landfall-core = { path = "../core" }
 landfall-io = { path = "../io" }
 landfall-platform = { path = "../platform" }
+ureq = "2"
