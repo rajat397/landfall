@@ -40,11 +40,9 @@ impl Approver for TtyApprover {
         use std::io::{BufRead, Write};
         let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").ok()?;
         let mut out = &tty;
-        writeln!(out, "\n[landfall] approval {request_id} needed:").ok()?;
-        for action in actions {
-            writeln!(out, "  {action:?}").ok()?;
-        }
-        write!(out, "Approve? [y]es [n]o: ").ok()?;
+        let request =
+            landfall_agent::approval::ApprovalRequest { request_id, window: None, intent: None, actions };
+        write!(out, "\n{}", landfall_agent::approval::render(&request, &Policy::default())).ok()?;
         out.flush().ok()?;
         let mut line = String::new();
         std::io::BufReader::new(&tty).read_line(&mut line).ok()?;
