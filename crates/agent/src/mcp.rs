@@ -6,6 +6,7 @@
 //! the safety gate applies even to actions proposed from inside model-written
 //! code (Code Mode callers).
 
+use crate::planner::{PlanContext, PlanStep, Planner};
 use crate::supervisor::{Command, Decision, Effect, Event, Mode, Notice, Supervisor};
 use landfall_core::action::Action;
 use landfall_core::tools::ToolName;
@@ -131,6 +132,42 @@ impl McpServer {
             }
         }
         Ok(())
+    }
+
+    /// Standalone loop: capture, plan, gate, act - until the planner is done,
+    /// asks something, or the step cap is hit.
+    ///
+    /// The safety gate is the same one the MCP path uses: the planner has no
+    /// privileged route to the injector.
+    pub fn run_plan(
+        &mut self,
+        planner: &mut dyn Planner,
+        goal: &str,
+        max_steps: u32,
+    ) -> Result<String, String> {
+        let started = self.supervisor.handle(Event::Command(Command::Start));
+        let _ = self.run_effects(started);
+        let mut context = PlanContext { goal: goal.to_string(), ..PlanContext::default() };
+        for _ in 0..max_steps {
+            let frame = match self.capture.next_frame() {
+                Ok(Some(frame)) => frame,
+                Ok(None) => return Err("capture ended".to_string()),
+                Err(err) => return Err(format!("capture failed: {err}")),
+            };
+            let png = encode_png(&frame).ok_or("could not encode the frame")?;
+            context.observation = Some(format!("{}x{}", frame.width, frame.height));
+            context.image = Some(base64::engine::general_purpose::STANDARD.encode(png));
+            match planner.next(&context)? {
+                PlanStep::Act(actions) => {
+                    let effects = self.supervisor.handle(Event::Proposal(actions.clone()));
+                    let result = self.run_effects(effects);
+                    context.history.push(format!("{actions:?} -> {result}"));
+                }
+                PlanStep::Ask(text) => return Ok(format!("ask: {text}")),
+                PlanStep::Done(text) => return Ok(text),
+            }
+        }
+        Err(format!("step cap {max_steps} reached"))
     }
 
     fn dispatch(&mut self, method: &str, params: Value) -> Result<Value, (i64, String)> {

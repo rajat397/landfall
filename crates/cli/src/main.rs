@@ -28,6 +28,14 @@ fn main() -> ExitCode {
                 run_plan(&goal)
             }
         }
+        Some("run") => {
+            let goal = args[2..].join(" ");
+            if goal.trim().is_empty() {
+                Err("usage: landfall run <goal>".to_string())
+            } else {
+                run_agent(&goal)
+            }
+        }
         _ => Err(
             "usage: landfall mcp | landfall plan <goal>\n\n\
              mcp  speaks MCP over stdio (Wayland: portal + uinput; X11: XShm + XTest)\n\
@@ -110,7 +118,7 @@ impl Approver for TtyApprover {
     }
 }
 
-fn run_mcp() -> Result<(), String> {
+fn build_server() -> Result<McpServer, String> {
     let wayland = std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland");
     let (capture, injector): (Box<dyn Capture>, Box<dyn Injector>) = if wayland {
         let capture = WaylandCapture::connect().map_err(|e| format!("wayland capture: {e:?}"))?;
@@ -124,10 +132,29 @@ fn run_mcp() -> Result<(), String> {
         let injector = X11::connect().map_err(|e| format!("x11 injector: {e:?}"))?;
         (Box::new(capture), Box::new(injector))
     };
+    Ok(McpServer::new(
+        Supervisor::new(Policy::default()),
+        capture,
+        injector,
+        Box::new(TtyApprover),
+    ))
+}
 
-    let supervisor = Supervisor::new(Policy::default());
-    let mut server = McpServer::new(supervisor, capture, injector, Box::new(TtyApprover));
-    server
+fn run_mcp() -> Result<(), String> {
+    build_server()?
         .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout().lock())
         .map_err(|e| e.to_string())
+}
+
+/// Standalone mode: the model plans, Landfall sees, gates and acts.
+fn run_agent(goal: &str) -> Result<(), String> {
+    let mut server = build_server()?;
+    let base = std::env::var("LANDFALL_BASE_URL")
+        .unwrap_or_else(|_| "http://localhost:11434/v1".to_string());
+    let model = std::env::var("LANDFALL_MODEL").unwrap_or_else(|_| "qwen2.5:3b".to_string());
+    let key = std::env::var("LANDFALL_API_KEY").unwrap_or_default();
+    let mut planner = OpenAiCompatible::new(UreqTransport, base, model, key);
+    let outcome = server.run_plan(&mut planner, goal, 20)?;
+    println!("{outcome}");
+    Ok(())
 }

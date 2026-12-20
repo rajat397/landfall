@@ -1,7 +1,9 @@
 //! MCP protocol behaviour over newline-delimited JSON.
 
 use landfall_agent::mcp::{FakeApprover, McpServer};
+use landfall_agent::planner::{PlanContext, PlanStep, Planner};
 use landfall_agent::supervisor::{Decision, Supervisor};
+use landfall_core::action::{Action, Button};
 use landfall_core::policy::Policy;
 use landfall_io::{FakeCapture, FakeInjector, Frame, IoError};
 use serde_json::{json, Value};
@@ -24,6 +26,21 @@ fn server_with(approver: FakeApprover) -> McpServer {
 
 fn server() -> McpServer {
     server_with(FakeApprover::new(Some(Decision::Approve)))
+}
+
+/// A capture that can feed a multi-step loop.
+fn frames(count: usize) -> FakeCapture {
+    FakeCapture::new(
+        (0..count)
+            .map(|i| Frame {
+                seq: i as u64 + 1,
+                width: 2,
+                height: 2,
+                bytes: vec![0; 16],
+                ts_ms: i as u64,
+            })
+            .collect(),
+    )
 }
 
 fn request(s: &mut McpServer, id: u64, method: &str, params: Value) -> Value {
@@ -182,6 +199,53 @@ fn malformed_json_is_a_parse_error() {
     let mut s = server();
     let r: Value = serde_json::from_str(&s.handle_line("{not json").unwrap()).unwrap();
     assert_eq!(r["error"]["code"], -32700);
+}
+
+struct Scripted {
+    steps: Vec<PlanStep>,
+}
+
+impl Planner for Scripted {
+    fn next(&mut self, _context: &PlanContext) -> Result<PlanStep, String> {
+        if self.steps.is_empty() {
+            return Err("no more steps".into());
+        }
+        Ok(self.steps.remove(0))
+    }
+}
+
+struct AlwaysActing;
+
+impl Planner for AlwaysActing {
+    fn next(&mut self, _context: &PlanContext) -> Result<PlanStep, String> {
+        Ok(PlanStep::Act(vec![Action::Wait { ms: 1 }]))
+    }
+}
+
+#[test]
+fn run_plan_acts_then_finishes() {
+    let mut s = server_with_capture(frames(5), FakeApprover::new(Some(Decision::Approve)));
+    let mut planner = Scripted {
+        steps: vec![
+            PlanStep::Act(vec![Action::Click { x: 1, y: 2, button: Button::Left, count: 1 }]),
+            PlanStep::Done("all set".into()),
+        ],
+    };
+    assert_eq!(s.run_plan(&mut planner, "goal", 5).unwrap(), "all set");
+}
+
+#[test]
+fn run_plan_stops_at_the_step_cap() {
+    let mut s = server_with_capture(frames(5), FakeApprover::new(Some(Decision::Approve)));
+    let err = s.run_plan(&mut AlwaysActing, "goal", 3).unwrap_err();
+    assert!(err.contains("step cap"), "{err}");
+}
+
+#[test]
+fn run_plan_reports_an_ask() {
+    let mut s = server_with(FakeApprover::new(Some(Decision::Approve)));
+    let mut planner = Scripted { steps: vec![PlanStep::Ask("which app?".into())] };
+    assert_eq!(s.run_plan(&mut planner, "goal", 5).unwrap(), "ask: which app?");
 }
 
 #[test]
