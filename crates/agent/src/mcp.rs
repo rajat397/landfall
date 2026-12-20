@@ -177,6 +177,7 @@ impl McpServer {
                 Ok(None) => return Err("capture ended".to_string()),
                 Err(err) => return Err(format!("capture failed: {err}")),
             };
+            eprintln!("landfall: captured frame {} ({}x{})", frame.seq, frame.width, frame.height);
             context.observation = Some(format!("{}x{}", frame.width, frame.height));
             // Text-only models reject image parts, so it is the caller's call.
             context.image = if include_image {
@@ -184,7 +185,9 @@ impl McpServer {
             } else {
                 None
             };
-            match planner.next(&context)? {
+            let step = planner.next(&context)?;
+            eprintln!("landfall: step {step:?}");
+            match step {
                 PlanStep::Act(actions) => {
                     let effects = self.supervisor.handle(Event::Proposal(actions.clone()));
                     let result = self.run_effects(effects);

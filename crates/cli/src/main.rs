@@ -63,18 +63,33 @@ impl Transport for UreqTransport {
         headers: &[(String, String)],
         body: &str,
     ) -> Result<String, String> {
-        let mut request = ureq::post(url);
-        for (name, value) in headers {
-            request = request.set(name, value);
-        }
-        match request.send_string(body) {
-            Ok(response) => response.into_string().map_err(|e| e.to_string()),
-            // Keep the server's own explanation; "404" alone is useless.
-            Err(ureq::Error::Status(code, response)) => {
-                let detail = response.into_string().unwrap_or_default();
-                Err(format!("HTTP {code}: {}", detail.trim()))
+        let mut attempt = 0u32;
+        loop {
+            // Without a deadline a stalled provider blocks the whole loop.
+            let mut request = ureq::post(url).timeout(std::time::Duration::from_secs(60));
+            for (name, value) in headers {
+                request = request.set(name, value);
             }
-            Err(err) => Err(err.to_string()),
+            match request.send_string(body) {
+                Ok(response) => return response.into_string().map_err(|e| e.to_string()),
+                // Provider capacity is transient: retry a bounded number of
+                // times, out loud, and never silently.
+                Err(ureq::Error::Status(code @ (429 | 503), response)) if attempt < 2 => {
+                    let detail = response.into_string().unwrap_or_default();
+                    eprintln!(
+                        "landfall: provider busy ({code}) - retrying: {}",
+                        detail.lines().next().unwrap_or("").trim()
+                    );
+                    std::thread::sleep(std::time::Duration::from_secs(2 * u64::from(attempt + 1)));
+                    attempt += 1;
+                }
+                // Keep the server's own explanation; "404" alone is useless.
+                Err(ureq::Error::Status(code, response)) => {
+                    let detail = response.into_string().unwrap_or_default();
+                    return Err(format!("HTTP {code}: {}", detail.trim()));
+                }
+                Err(err) => return Err(err.to_string()),
+            }
         }
     }
 }
