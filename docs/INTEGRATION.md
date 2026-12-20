@@ -88,6 +88,8 @@ Landfall decides what this action may do now, and the human decides the rest.
 | `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-bolt-e4b` | 502 upstream |
 | `https://integrate.api.nvidia.com/v1` | `google/gemma-3-*` | 404, not available to this account |
 | `https://openrouter.ai/api/v1` | `google/gemma-4-*-it:free` | 429, shared free pool |
+| `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-3.8-flash` | **works with vision** - correctly described the captured screen |
+| `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning` | 503 (multimodal safety screening) |
 
 Run: `LANDFALL_BASE_URL=... LANDFALL_MODEL=... LANDFALL_API_KEY=... landfall plan "<goal>"`.
 Keys are read from opencode's auth store at test time and never written to the repo.
