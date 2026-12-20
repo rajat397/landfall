@@ -231,13 +231,13 @@ fn run_plan_acts_then_finishes() {
             PlanStep::Done("all set".into()),
         ],
     };
-    assert_eq!(s.run_plan(&mut planner, "goal", 5).unwrap(), "all set");
+    assert_eq!(s.run_plan(&mut planner, "goal", 5, true).unwrap(), "all set");
 }
 
 #[test]
 fn run_plan_stops_at_the_step_cap() {
     let mut s = server_with_capture(frames(5), FakeApprover::new(Some(Decision::Approve)));
-    let err = s.run_plan(&mut AlwaysActing, "goal", 3).unwrap_err();
+    let err = s.run_plan(&mut AlwaysActing, "goal", 3, true).unwrap_err();
     assert!(err.contains("step cap"), "{err}");
 }
 
@@ -245,7 +245,7 @@ fn run_plan_stops_at_the_step_cap() {
 fn run_plan_reports_an_ask() {
     let mut s = server_with(FakeApprover::new(Some(Decision::Approve)));
     let mut planner = Scripted { steps: vec![PlanStep::Ask("which app?".into())] };
-    assert_eq!(s.run_plan(&mut planner, "goal", 5).unwrap(), "ask: which app?");
+    assert_eq!(s.run_plan(&mut planner, "goal", 5, true).unwrap(), "ask: which app?");
 }
 
 #[test]

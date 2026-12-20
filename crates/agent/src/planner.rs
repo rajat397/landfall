@@ -40,12 +40,19 @@ pub trait Transport {
     ) -> Result<String, String>;
 }
 
-const SYSTEM: &str = "You operate a Linux desktop through tools. Reply with exactly one JSON object:\n\
-{\"step\":\"act\",\"actions\":[...]} to act,\n\
-{\"step\":\"ask\",\"text\":\"...\"} to ask the user,\n\
-{\"step\":\"done\",\"text\":\"...\"} when the goal is met.\n\
-Actions use the wire format: move{x,y}, click{x,y,button,count}, scroll{x,y,dx,dy}, \
-type{text}, key{key,ctrl,alt,shift,meta}, wait{ms}, open_app{name}.";
+const SYSTEM: &str = "You operate a Linux desktop through tools. Reply with exactly one JSON object and nothing else.\n\
+To act: {\"step\":\"act\",\"actions\":[ ... ]}\n\
+To ask the user: {\"step\":\"ask\",\"text\":\"...\"}\n\
+When the goal is met: {\"step\":\"done\",\"text\":\"...\"}\n\
+Each action is an object with a \"kind\":\n\
+{\"kind\":\"type\",\"text\":\"hello\"}\n\
+{\"kind\":\"click\",\"x\":10,\"y\":20,\"button\":\"left\",\"count\":1}\n\
+{\"kind\":\"move\",\"x\":10,\"y\":20}\n\
+{\"kind\":\"scroll\",\"x\":10,\"y\":20,\"dx\":0,\"dy\":-3}\n\
+{\"kind\":\"key\",\"key\":\"enter\",\"ctrl\":false,\"alt\":false,\"shift\":false,\"meta\":false}\n\
+{\"kind\":\"wait\",\"ms\":500}\n\
+{\"kind\":\"open_app\",\"name\":\"files\"}\n\
+Example reply: {\"step\":\"act\",\"actions\":[{\"kind\":\"type\",\"text\":\"landfall live test\"}]}";
 
 /// An OpenAI-compatible chat-completions adapter.
 pub struct OpenAiCompatible<T: Transport> {

@@ -144,6 +144,7 @@ impl McpServer {
         planner: &mut dyn Planner,
         goal: &str,
         max_steps: u32,
+        include_image: bool,
     ) -> Result<String, String> {
         let started = self.supervisor.handle(Event::Command(Command::Start));
         let _ = self.run_effects(started);
@@ -156,7 +157,9 @@ impl McpServer {
             };
             let png = encode_png(&frame).ok_or("could not encode the frame")?;
             context.observation = Some(format!("{}x{}", frame.width, frame.height));
-            context.image = Some(base64::engine::general_purpose::STANDARD.encode(png));
+            // Text-only models reject image parts, so it is the caller's call.
+            context.image = include_image
+                .then(|| base64::engine::general_purpose::STANDARD.encode(png));
             match planner.next(&context)? {
                 PlanStep::Act(actions) => {
                     let effects = self.supervisor.handle(Event::Proposal(actions.clone()));

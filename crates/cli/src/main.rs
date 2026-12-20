@@ -132,8 +132,14 @@ fn build_server() -> Result<McpServer, String> {
         let injector = X11::connect().map_err(|e| format!("x11 injector: {e:?}"))?;
         (Box::new(capture), Box::new(injector))
     };
+    // Supervised runs without a terminal can pre-approve a number of batches.
+    // Never a default: LANDFALL_AUTO_APPROVE must be set explicitly.
+    let approvals = std::env::var("LANDFALL_AUTO_APPROVE")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(0);
     Ok(McpServer::new(
-        Supervisor::new(Policy::default()),
+        Supervisor::new(Policy::default()).with_approvals(approvals),
         capture,
         injector,
         Box::new(TtyApprover),
@@ -154,7 +160,7 @@ fn run_agent(goal: &str) -> Result<(), String> {
     let model = std::env::var("LANDFALL_MODEL").unwrap_or_else(|_| "qwen2.5:3b".to_string());
     let key = std::env::var("LANDFALL_API_KEY").unwrap_or_default();
     let mut planner = OpenAiCompatible::new(UreqTransport, base, model, key);
-    let outcome = server.run_plan(&mut planner, goal, 20)?;
+    let outcome = server.run_plan(&mut planner, goal, 20, std::env::var("LANDFALL_NO_IMAGE").is_err())?;
     println!("{outcome}");
     Ok(())
 }
