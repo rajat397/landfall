@@ -56,6 +56,26 @@
       "id": "agentid-boundary",
       "status": "pending",
       "note": "documented in docs/INTEGRATION.md; never wrapped in practice"
+    },
+    {
+      "id": "approval-channel-separation",
+      "status": "pending",
+      "note": "the model-facing tool list includes desktop_approve, so the agent can approve its own actions; needs a user-only approval channel or per-request nonce"
+    },
+    {
+      "id": "control-preemption",
+      "status": "pending",
+      "note": "serve is single-threaded: a Wait or a blocking capture delays pause/panic; needs cancellation between actions"
+    },
+    {
+      "id": "observe-respects-pause",
+      "status": "pending",
+      "note": "desktop_observe bypasses the supervisor, so capture continues after pause/panic"
+    },
+    {
+      "id": "pending-proposal-overwrite",
+      "status": "pending",
+      "note": "a new proposal silently replaces a pending approval, dropping the earlier batch"
     }
   ]
 }

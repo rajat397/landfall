@@ -222,7 +222,7 @@ impl Capture for X11 {
             seq: self.seq,
             width: u32::from(self.width),
             height: u32::from(self.height),
-            bytes,
+            bytes: bgrx_to_rgba(&bytes),
             ts_ms: now_ms(),
         }))
     }
@@ -271,6 +271,25 @@ impl Injector for X11 {
             }
         }
         self.conn.flush().map(|_| ()).map_err(other)
+    }
+}
+
+/// X's ZPixmap on a 24-bit visual is BGRX; Landfall frames are RGBA.
+fn bgrx_to_rgba(data: &[u8]) -> Vec<u8> {
+    let mut out = Vec::with_capacity(data.len());
+    for px in data.chunks_exact(4) {
+        out.extend_from_slice(&[px[2], px[1], px[0], 255]);
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bgrx_becomes_rgba() {
+        assert_eq!(bgrx_to_rgba(&[1, 2, 3, 0, 4, 5, 6, 9]), vec![3, 2, 1, 255, 6, 5, 4, 255]);
     }
 }
 
