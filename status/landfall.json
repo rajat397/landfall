@@ -1,0 +1,59 @@
+{
+  "root": ".",
+  "items": [
+    {
+      "id": "core-gate-tests",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-core",
+      "expect": "test result: ok"
+    },
+    {
+      "id": "supervisor-tests",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --test supervisor",
+      "expect": "test result: ok"
+    },
+    {
+      "id": "mcp-server-tests",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --test mcp",
+      "expect": "test result: ok"
+    },
+    {
+      "id": "wayland-capture",
+      "status": "pending",
+      "note": "verified manually 2026-12-20 (1920x1080 non-black); no automated check yet"
+    },
+    {
+      "id": "x11-capture",
+      "status": "pending",
+      "note": "works, but black under a Wayland session; no automated check yet"
+    },
+    {
+      "id": "uinput-typing",
+      "status": "pending",
+      "note": "confirmed by the user in gedit; no automated desktop check yet"
+    },
+    {
+      "id": "observe-delivers-pixels",
+      "status": "pending",
+      "note": "designed; currently metadata only"
+    },
+    {
+      "id": "approval-card",
+      "status": "pending"
+    },
+    {
+      "id": "standalone-planner",
+      "status": "pending"
+    },
+    {
+      "id": "agentid-boundary",
+      "status": "pending",
+      "note": "documented in docs/INTEGRATION.md; never wrapped in practice"
+    }
+  ]
+}
