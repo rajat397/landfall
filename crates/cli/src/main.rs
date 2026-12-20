@@ -5,8 +5,9 @@
 //! It opens no network listener: the client that spawns it is the only way in,
 //! and AgentID can wrap it for authorization and receipts.
 
-use landfall_agent::mcp::McpServer;
-use landfall_agent::supervisor::Supervisor;
+use landfall_agent::mcp::{Approver, McpServer};
+use landfall_agent::supervisor::{Decision, Supervisor};
+use landfall_core::action::Action;
 use landfall_core::policy::Policy;
 use landfall_io::{Capture, Injector};
 use landfall_platform::uinput::UinputInjector;
@@ -30,6 +31,31 @@ fn main() -> ExitCode {
     }
 }
 
+/// Asks the human on the controlling terminal, a channel the model cannot see
+/// or write. No terminal means no approval.
+struct TtyApprover;
+
+impl Approver for TtyApprover {
+    fn ask(&mut self, request_id: u64, actions: &[Action]) -> Option<Decision> {
+        use std::io::{BufRead, Write};
+        let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").ok()?;
+        let mut out = &tty;
+        writeln!(out, "\n[landfall] approval {request_id} needed:").ok()?;
+        for action in actions {
+            writeln!(out, "  {action:?}").ok()?;
+        }
+        write!(out, "Approve? [y]es [n]o: ").ok()?;
+        out.flush().ok()?;
+        let mut line = String::new();
+        std::io::BufReader::new(&tty).read_line(&mut line).ok()?;
+        match line.trim() {
+            "y" | "yes" => Some(Decision::Approve),
+            "n" | "no" => Some(Decision::Deny),
+            _ => None,
+        }
+    }
+}
+
 fn run_mcp() -> Result<(), String> {
     let wayland = std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland");
     let (capture, injector): (Box<dyn Capture>, Box<dyn Injector>) = if wayland {
@@ -46,7 +72,7 @@ fn run_mcp() -> Result<(), String> {
     };
 
     let supervisor = Supervisor::new(Policy::default());
-    let mut server = McpServer::new(supervisor, capture, injector);
+    let mut server = McpServer::new(supervisor, capture, injector, Box::new(TtyApprover));
     server
         .serve(std::io::stdin().lock(), std::io::stdout().lock())
         .map_err(|e| e.to_string())

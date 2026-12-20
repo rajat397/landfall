@@ -59,8 +59,10 @@
     },
     {
       "id": "approval-channel-separation",
-      "status": "pending",
-      "note": "the model-facing tool list includes desktop_approve, so the agent can approve its own actions; needs a user-only approval channel or per-request nonce"
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --test mcp mcp_approve_cannot_unlock_an_action",
+      "expect": "test result: ok"
     },
     {
       "id": "control-preemption",
@@ -78,6 +80,11 @@
       "status": "done",
       "check": "cargo test -p landfall-agent --test supervisor a_second_proposal_does_not_overwrite_a_pending_approval",
       "expect": "test result: ok"
+    },
+    {
+      "id": "tty-approval-ui",
+      "status": "pending",
+      "note": "TtyApprover implemented (card on /dev/tty, fail closed without one); needs an interactive run to verify the card and prompt"
     }
   ]
 }

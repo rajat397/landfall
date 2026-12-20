@@ -1,12 +1,12 @@
 //! MCP protocol behaviour over newline-delimited JSON.
 
-use landfall_agent::mcp::McpServer;
-use landfall_agent::supervisor::Supervisor;
+use landfall_agent::mcp::{FakeApprover, McpServer};
+use landfall_agent::supervisor::{Decision, Supervisor};
 use landfall_core::policy::Policy;
 use landfall_io::{FakeCapture, FakeInjector, Frame};
 use serde_json::{json, Value};
 
-fn server() -> McpServer {
+fn server_with(approver: FakeApprover) -> McpServer {
     McpServer::new(
         Supervisor::new(Policy::default()),
         Box::new(FakeCapture::new(vec![Frame {
@@ -17,7 +17,12 @@ fn server() -> McpServer {
             ts_ms: 10,
         }])),
         Box::new(FakeInjector::default()),
+        Box::new(approver),
     )
+}
+
+fn server() -> McpServer {
+    server_with(FakeApprover::new(Some(Decision::Approve)))
 }
 
 fn request(s: &mut McpServer, id: u64, method: &str, params: Value) -> Value {
@@ -71,19 +76,49 @@ fn session_start_runs() {
     assert_eq!(r["result"]["structuredContent"]["mode"], "running");
 }
 
+fn click_action() -> Value {
+    json!({"actions": [{"kind": "click", "x": 1, "y": 2, "button": "left", "count": 1}]})
+}
+
 #[test]
-fn act_asks_then_approve_injects() {
+fn an_approving_human_channel_injects() {
     let mut s = server();
     call(&mut s, 6, "desktop_session", json!({"command": "start"}));
-    let r = call(
-        &mut s,
-        7,
-        "desktop_act",
-        json!({"actions": [{"kind": "click", "x": 1, "y": 2, "button": "left", "count": 1}]}),
-    );
-    assert_eq!(r["result"]["structuredContent"]["results"][0]["approval_request"], 0);
+    let r = call(&mut s, 7, "desktop_act", click_action());
+    let results = r["result"]["structuredContent"]["results"].as_array().unwrap();
+    assert_eq!(results[0]["approval_request"], 0);
+    assert_eq!(results[0]["decision"], "approve");
+    assert_eq!(results[1]["injected"]["kind"], "click");
+}
+
+#[test]
+fn a_denying_human_channel_injects_nothing() {
+    let mut s = server_with(FakeApprover::new(Some(Decision::Deny)));
+    call(&mut s, 6, "desktop_session", json!({"command": "start"}));
+    let r = call(&mut s, 7, "desktop_act", click_action());
+    let results = r["result"]["structuredContent"]["results"].as_array().unwrap();
+    assert_eq!(results[0]["decision"], "deny");
+    assert!(results.iter().all(|v| v.get("injected").is_none()));
+}
+
+#[test]
+fn no_human_channel_means_no_approval() {
+    let mut s = server_with(FakeApprover::new(None));
+    call(&mut s, 6, "desktop_session", json!({"command": "start"}));
+    let r = call(&mut s, 7, "desktop_act", click_action());
+    let results = r["result"]["structuredContent"]["results"].as_array().unwrap();
+    assert_eq!(results[0]["decision"], "none");
+    assert!(results.iter().all(|v| v.get("injected").is_none()));
+}
+
+#[test]
+fn mcp_approve_cannot_unlock_an_action() {
+    let mut s = server_with(FakeApprover::new(None));
+    call(&mut s, 6, "desktop_session", json!({"command": "start"}));
+    call(&mut s, 7, "desktop_act", click_action());
     let r = call(&mut s, 8, "desktop_approve", json!({"request_id": 0, "decision": "approve"}));
-    assert_eq!(r["result"]["structuredContent"]["results"][0]["injected"]["kind"], "click");
+    assert!(r["result"]["structuredContent"]["notice"].is_string());
+    assert!(r["result"]["structuredContent"].get("results").is_none());
 }
 
 #[test]

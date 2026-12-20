@@ -18,10 +18,39 @@ use std::io::{BufRead, Write};
 /// MCP protocol revision this server speaks.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
 
+/// The human approval channel.
+///
+/// Deliberately separate from MCP: the model can call tools, but it can
+/// neither see nor write this channel. `None` means no human is reachable, and
+/// the request is denied (fail closed).
+pub trait Approver {
+    fn ask(&mut self, request_id: u64, actions: &[Action]) -> Option<Decision>;
+}
+
+/// Scripted approver for headless tests.
+pub struct FakeApprover {
+    decision: Option<Decision>,
+    pub asked: Vec<u64>,
+}
+
+impl FakeApprover {
+    pub fn new(decision: Option<Decision>) -> Self {
+        Self { decision, asked: Vec::new() }
+    }
+}
+
+impl Approver for FakeApprover {
+    fn ask(&mut self, request_id: u64, _actions: &[Action]) -> Option<Decision> {
+        self.asked.push(request_id);
+        self.decision
+    }
+}
+
 pub struct McpServer {
     supervisor: Supervisor,
     capture: Box<dyn Capture>,
     injector: Box<dyn Injector>,
+    approver: Box<dyn Approver>,
 }
 
 impl McpServer {
@@ -29,8 +58,9 @@ impl McpServer {
         supervisor: Supervisor,
         capture: Box<dyn Capture>,
         injector: Box<dyn Injector>,
+        approver: Box<dyn Approver>,
     ) -> Self {
-        Self { supervisor, capture, injector }
+        Self { supervisor, capture, injector, approver }
     }
 
     /// Handle one JSON-RPC line. Returns a response line, or `None` for
@@ -126,21 +156,13 @@ impl McpServer {
                 let results = self.run_effects(effects);
                 json!({"mode": mode_str(self.supervisor.mode()), "results": results})
             }
-            "desktop_approve" => {
-                let request_id = args
-                    .get("request_id")
-                    .and_then(Value::as_u64)
-                    .ok_or((-32602, "missing request_id".to_string()))?;
-                let decision = match args.get("decision").and_then(Value::as_str) {
-                    Some("approve") => Decision::Approve,
-                    Some("deny") => Decision::Deny,
-                    Some(other) => return Err((-32602, format!("unknown decision {other:?}"))),
-                    None => return Err((-32602, "missing decision".to_string())),
-                };
-                let effects = self.supervisor.handle(Event::Approval { request_id, decision });
-                let results = self.run_effects(effects);
-                json!({"mode": mode_str(self.supervisor.mode()), "results": results})
-            }
+            // The model must never be able to approve its own actions, so this
+            // path no longer reaches the supervisor. Approvals come from the
+            // human channel (`Approver`) only.
+            "desktop_approve" => json!({
+                "notice": "approvals are handled by the user on the terminal, not over MCP",
+                "pending": self.supervisor.pending(),
+            }),
             "desktop_observe" => {
                 // A paused or stopped session must not keep watching the screen.
                 if matches!(self.supervisor.mode(), Mode::Paused | Mode::Stopped) {
@@ -202,10 +224,27 @@ impl McpServer {
                         }
                     }
                 }
-                Effect::AskApproval { request_id, actions } => out.push(json!({
-                    "approval_request": request_id,
-                    "actions": actions.iter().map(encode_action).collect::<Vec<_>>(),
-                })),
+                Effect::AskApproval { request_id, actions } => {
+                    let decision = self.approver.ask(request_id, &actions);
+                    let follow = match decision {
+                        Some(decision) => {
+                            self.supervisor.handle(Event::Approval { request_id, decision })
+                        }
+                        None => self.supervisor.handle(Event::ApprovalTimedOut { request_id }),
+                    };
+                    out.push(json!({
+                        "approval_request": request_id,
+                        "decision": match decision {
+                            Some(Decision::Approve) => "approve",
+                            Some(Decision::Deny) => "deny",
+                            None => "none",
+                        },
+                        "actions": actions.iter().map(encode_action).collect::<Vec<_>>(),
+                    }));
+                    if let Value::Array(more) = self.run_effects(follow) {
+                        out.extend(more);
+                    }
+                }
                 Effect::Notice(notice) => out.push(json!({"notice": notice_str(&notice)})),
             }
         }
