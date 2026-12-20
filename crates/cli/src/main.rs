@@ -5,10 +5,10 @@
 //! It opens no network listener: the client that spawns it is the only way in,
 //! and AgentID can wrap it for authorization and receipts.
 
-use landfall_agent::mcp::{Approver, McpServer};
+use landfall_agent::approval::TtyApprover;
+use landfall_agent::mcp::McpServer;
 use landfall_agent::planner::{OpenAiCompatible, PlanContext, Planner, Transport};
-use landfall_agent::supervisor::{Decision, Supervisor};
-use landfall_core::action::Action;
+use landfall_agent::supervisor::Supervisor;
 use landfall_core::policy::Policy;
 use landfall_io::{Capture, Injector};
 use landfall_platform::uinput::UinputInjector;
@@ -93,29 +93,6 @@ fn run_plan(goal: &str) -> Result<(), String> {
     let step = planner.next(&context)?;
     println!("{step:?}");
     Ok(())
-}
-
-/// Asks the human on the controlling terminal, a channel the model cannot see
-/// or write. No terminal means no approval.
-struct TtyApprover;
-
-impl Approver for TtyApprover {
-    fn ask(&mut self, request_id: u64, actions: &[Action]) -> Option<Decision> {
-        use std::io::{BufRead, Write};
-        let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").ok()?;
-        let mut out = &tty;
-        let request =
-            landfall_agent::approval::ApprovalRequest { request_id, window: None, intent: None, actions };
-        write!(out, "\n{}", landfall_agent::approval::render(&request, &Policy::default())).ok()?;
-        out.flush().ok()?;
-        let mut line = String::new();
-        std::io::BufReader::new(&tty).read_line(&mut line).ok()?;
-        match line.trim() {
-            "y" | "yes" => Some(Decision::Approve),
-            "n" | "no" => Some(Decision::Deny),
-            _ => None,
-        }
-    }
 }
 
 fn build_server() -> Result<McpServer, String> {

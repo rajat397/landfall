@@ -3,8 +3,10 @@
 //! Pure formatting, so the card is tested without a terminal. Typed text is
 //! redacted by default; the caller decides whether to show it raw.
 
+use crate::supervisor::Decision;
 use landfall_core::action::{classify, Action, Button, Key, Modifiers};
 use landfall_core::policy::{Policy, Risk};
+use std::io::{BufRead, Write};
 
 /// The facts a human needs to decide.
 #[derive(Clone, Debug)]
@@ -40,6 +42,42 @@ pub fn render(request: &ApprovalRequest<'_>, policy: &Policy) -> String {
     }
     out.push_str("[y]es [n]o: ");
     out
+}
+
+/// Ask on a terminal: write the card, read one line, map it to a decision.
+///
+/// Anything unrecognized (including EOF) is `None`, which the caller must
+/// treat as denial. Taking the reader and writer as parameters is what makes
+/// this testable without a real terminal.
+pub fn prompt<R: BufRead, W: Write>(
+    request_id: u64,
+    actions: &[Action],
+    reader: &mut R,
+    writer: &mut W,
+) -> Option<Decision> {
+    let request = ApprovalRequest { request_id, window: None, intent: None, actions };
+    write!(writer, "\n{}", render(&request, &Policy::default())).ok()?;
+    writer.flush().ok()?;
+    let mut line = String::new();
+    reader.read_line(&mut line).ok()?;
+    match line.trim() {
+        "y" | "yes" => Some(Decision::Approve),
+        "n" | "no" => Some(Decision::Deny),
+        _ => None,
+    }
+}
+
+/// Reads approvals from the controlling terminal, which the model cannot
+/// reach. No terminal means no approval.
+pub struct TtyApprover;
+
+impl crate::mcp::Approver for TtyApprover {
+    fn ask(&mut self, request_id: u64, actions: &[Action]) -> Option<Decision> {
+        let tty = std::fs::OpenOptions::new().read(true).write(true).open("/dev/tty").ok()?;
+        let mut reader = std::io::BufReader::new(&tty);
+        let mut writer = &tty;
+        prompt(request_id, actions, &mut reader, &mut writer)
+    }
 }
 
 fn risk_label(risk: Risk) -> &'static str {
@@ -112,6 +150,30 @@ fn key_name(key: Key) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::supervisor::Decision;
+
+    #[test]
+    fn prompt_reads_yes_and_shows_the_card() {
+        let actions = [Action::Wait { ms: 1 }];
+        let mut input = std::io::Cursor::new(b"y\n".to_vec());
+        let mut out: Vec<u8> = Vec::new();
+        assert_eq!(prompt(3, &actions, &mut input, &mut out), Some(Decision::Approve));
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("request 3"));
+        assert!(text.ends_with("[y]es [n]o: "));
+    }
+
+    #[test]
+    fn prompt_reads_no_and_rejects_junk_and_eof() {
+        let actions = [Action::Wait { ms: 1 }];
+        let mut out: Vec<u8> = Vec::new();
+        let mut no = std::io::Cursor::new(b"n\n".to_vec());
+        assert_eq!(prompt(1, &actions, &mut no, &mut out), Some(Decision::Deny));
+        let mut junk = std::io::Cursor::new(b"maybe\n".to_vec());
+        assert_eq!(prompt(1, &actions, &mut junk, &mut out), None);
+        let mut eof = std::io::Cursor::new(Vec::new());
+        assert_eq!(prompt(1, &actions, &mut eof, &mut out), None);
+    }
 
     fn request(actions: &[Action]) -> ApprovalRequest<'_> {
         ApprovalRequest { request_id: 7, window: Some("Editor"), intent: Some("fill in the form"), actions }

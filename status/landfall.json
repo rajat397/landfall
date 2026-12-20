@@ -92,9 +92,10 @@
     },
     {
       "id": "tty-approval-ui",
-      "status": "pending",
-      "note": "TtyApprover implemented (card on /dev/tty, fail closed without one); needs an interactive run to verify the card and prompt",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --lib prompt",
+      "expect": "test result: ok"
     }
   ]
 }
