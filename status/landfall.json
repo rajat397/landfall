@@ -67,7 +67,7 @@
     {
       "id": "control-preemption",
       "status": "pending",
-      "note": "serve is single-threaded: a Wait or a blocking capture delays pause/panic; needs cancellation between actions"
+      "note": "reader thread raises a flag on pause/panic/stop; action batches and Wait are interrupted (is_control unit-tested). A blocking capture can still delay preemption up to its timeout, so this stays pending."
     },
     {
       "id": "observe-respects-pause",

@@ -74,6 +74,6 @@ fn run_mcp() -> Result<(), String> {
     let supervisor = Supervisor::new(Policy::default());
     let mut server = McpServer::new(supervisor, capture, injector, Box::new(TtyApprover));
     server
-        .serve(std::io::stdin().lock(), std::io::stdout().lock())
+        .serve(std::io::BufReader::new(std::io::stdin()), std::io::stdout().lock())
         .map_err(|e| e.to_string())
 }

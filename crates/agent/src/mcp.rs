@@ -14,6 +14,8 @@ use landfall_io::{Capture, Frame, Injector};
 use landfall_protocol::ActionDto;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
 
 /// MCP protocol revision this server speaks.
 pub const PROTOCOL_VERSION: &str = "2025-06-18";
@@ -51,6 +53,9 @@ pub struct McpServer {
     capture: Box<dyn Capture>,
     injector: Box<dyn Injector>,
     approver: Box<dyn Approver>,
+    /// Raised by the reader thread when the user asks to pause or panic, so a
+    /// running batch can be interrupted instead of waiting for it to finish.
+    preempt: Arc<AtomicBool>,
 }
 
 impl McpServer {
@@ -60,7 +65,7 @@ impl McpServer {
         injector: Box<dyn Injector>,
         approver: Box<dyn Approver>,
     ) -> Self {
-        Self { supervisor, capture, injector, approver }
+        Self { supervisor, capture, injector, approver, preempt: Arc::new(AtomicBool::new(false)) }
     }
 
     /// Handle one JSON-RPC line. Returns a response line, or `None` for
@@ -87,17 +92,35 @@ impl McpServer {
     }
 
     /// Serve until EOF. Each response is flushed before the next read.
-    pub fn serve<R: BufRead, W: Write>(
+    ///
+    /// A reader thread owns the input so that a pause/panic request is noticed
+    /// while an earlier action is still running (see `preempt`).
+    pub fn serve<R: BufRead + Send + 'static, W: Write>(
         &mut self,
-        mut reader: R,
+        reader: R,
         mut writer: W,
     ) -> std::io::Result<()> {
-        let mut line = String::new();
-        loop {
-            line.clear();
-            if reader.read_line(&mut line)? == 0 {
-                return Ok(());
+        let (tx, lines) = mpsc::channel::<String>();
+        let preempt = Arc::clone(&self.preempt);
+        std::thread::spawn(move || {
+            let mut reader = reader;
+            let mut line = String::new();
+            loop {
+                line.clear();
+                match reader.read_line(&mut line) {
+                    Ok(0) | Err(_) => break,
+                    Ok(_) => {
+                        if is_control(&line) {
+                            preempt.store(true, Ordering::SeqCst);
+                        }
+                        if tx.send(line.clone()).is_err() {
+                            break;
+                        }
+                    }
+                }
             }
+        });
+        for line in lines {
             let trimmed = line.trim();
             if trimmed.is_empty() {
                 continue;
@@ -107,6 +130,7 @@ impl McpServer {
                 writer.flush()?;
             }
         }
+        Ok(())
     }
 
     fn dispatch(&mut self, method: &str, params: Value) -> Result<Value, (i64, String)> {
@@ -216,8 +240,30 @@ impl McpServer {
     fn run_effects(&mut self, effects: Vec<Effect>) -> Value {
         let mut out = Vec::new();
         for effect in effects {
+            // A pause/panic that arrived while an earlier effect ran wins.
+            if self.preempt.swap(false, Ordering::SeqCst) {
+                let _ = self.supervisor.handle(Event::Command(Command::Pause));
+                out.push(json!({"notice": "preempted"}));
+                break;
+            }
             match effect {
                 Effect::Inject(action) => {
+                    // Waiting is sliced so a preemption is noticed promptly.
+                    if let Action::Wait { ms } = &action {
+                        let mut left = u64::from(*ms);
+                        while left > 0 && !self.preempt.load(Ordering::SeqCst) {
+                            let step = left.min(20);
+                            std::thread::sleep(std::time::Duration::from_millis(step));
+                            left -= step;
+                        }
+                        if self.preempt.load(Ordering::SeqCst) {
+                            let _ = self.supervisor.handle(Event::Command(Command::Pause));
+                            out.push(json!({"notice": "preempted"}));
+                            break;
+                        }
+                        out.push(json!({"waited": ms}));
+                        continue;
+                    }
                     let encoded = encode_action(&action);
                     match self.injector.apply(&action) {
                         Ok(()) => out.push(json!({"injected": encoded})),
@@ -297,6 +343,27 @@ fn parse_actions(args: &Value) -> Result<Vec<Action>, (i64, String)> {
     Ok(actions)
 }
 
+/// True for a pause/panic/stop request, so the reader can raise the flag early.
+fn is_control(line: &str) -> bool {
+    let Ok(value) = serde_json::from_str::<Value>(line) else {
+        return false;
+    };
+    if value.get("method").and_then(Value::as_str) != Some("tools/call") {
+        return false;
+    }
+    let params = value.get("params");
+    if params.and_then(|p| p.get("name")).and_then(Value::as_str) != Some("desktop_session") {
+        return false;
+    }
+    matches!(
+        params
+            .and_then(|p| p.get("arguments"))
+            .and_then(|a| a.get("command"))
+            .and_then(Value::as_str),
+        Some("pause") | Some("panic") | Some("stop")
+    )
+}
+
 fn mode_str(mode: Mode) -> &'static str {
     match mode {
         Mode::Idle => "idle",
@@ -371,4 +438,31 @@ fn tool_definitions() -> Value {
 
 fn error_response(id: Value, code: i64, message: &str) -> String {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_control;
+
+    #[test]
+    fn pause_and_panic_are_control() {
+        for command in ["pause", "panic", "stop"] {
+            let line = format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"desktop_session","arguments":{{"command":"{command}"}}}}}}"#
+            );
+            assert!(is_control(&line), "{command}");
+        }
+    }
+
+    #[test]
+    fn ordinary_lines_are_not_control() {
+        assert!(!is_control(
+            r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"desktop_observe","arguments":{}}}"#
+        ));
+        assert!(!is_control(
+            r#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"desktop_session","arguments":{"command":"start"}}}"#
+        ));
+        assert!(!is_control(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#));
+        assert!(!is_control("not json"));
+    }
 }
