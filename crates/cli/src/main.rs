@@ -99,12 +99,57 @@ impl Transport for UreqTransport {
 /// Configuration comes from the environment so keys never appear in argv:
 /// LANDFALL_BASE_URL (default the local Ollama), LANDFALL_MODEL,
 /// LANDFALL_API_KEY (optional for local models).
+/// Locate opencode's credential store.
+fn auth_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/share"))
+        })?;
+    Some(base.join("opencode").join("auth.json"))
+}
+
+/// Build the planner from the environment, falling back to opencode's own
+/// provider credentials when no endpoint is exported.
+///
+/// LANDFALL_BASE_URL / LANDFALL_API_KEY win; otherwise LANDFALL_PROVIDER
+/// (default "opencode") selects from auth.json. LANDFALL_MODEL names the model.
+fn planner() -> Result<OpenAiCompatible<UreqTransport>, String> {
+    let (base, key) = match (
+        std::env::var("LANDFALL_BASE_URL"),
+        std::env::var("LANDFALL_API_KEY"),
+    ) {
+        (Ok(base), Ok(key)) => (base, key),
+        _ => {
+            let provider =
+                std::env::var("LANDFALL_PROVIDER").unwrap_or_else(|_| "opencode".to_string());
+            let path = auth_path().ok_or(
+                "no LANDFALL_BASE_URL/LANDFALL_API_KEY and no opencode auth.json to fall back to",
+            )?;
+            let auth = std::fs::read_to_string(&path)
+                .map_err(|e| format!("read {}: {e}", path.display()))?;
+            let config = landfall_agent::providers::resolve(&provider, &auth)?;
+            (config.base_url, config.api_key)
+        }
+    };
+    let model = match std::env::var("LANDFALL_MODEL") {
+        Ok(model) => model,
+        // opencode's gateway serves different model families over different
+        // protocols, so there is no safe default there.
+        Err(_) if base.contains("opencode.ai") => {
+            return Err(
+                "set LANDFALL_MODEL: opencode's gateway serves OpenAI, Anthropic and Gemini \
+                 models over different APIs, and this build speaks only the OpenAI-compatible one"
+                    .to_string(),
+            )
+        }
+        Err(_) => "qwen2.5:3b".to_string(),
+    };
+    Ok(OpenAiCompatible::new(UreqTransport, base, model, key))
+}
+
 fn run_plan(goal: &str) -> Result<(), String> {
-    let base = std::env::var("LANDFALL_BASE_URL")
-        .unwrap_or_else(|_| "http://localhost:11434/v1".to_string());
-    let model = std::env::var("LANDFALL_MODEL").unwrap_or_else(|_| "qwen2.5:3b".to_string());
-    let key = std::env::var("LANDFALL_API_KEY").unwrap_or_default();
-    let mut planner = OpenAiCompatible::new(UreqTransport, base, model, key);
+    let mut planner = planner()?;
     let context = PlanContext { goal: goal.to_string(), ..PlanContext::default() };
     let step = planner.next(&context)?;
     println!("{step:?}");
@@ -174,11 +219,7 @@ fn run_mcp() -> Result<(), String> {
 /// Standalone mode: the model plans, Landfall sees, gates and acts.
 fn run_agent(goal: &str) -> Result<(), String> {
     let mut server = build_server()?;
-    let base = std::env::var("LANDFALL_BASE_URL")
-        .unwrap_or_else(|_| "http://localhost:11434/v1".to_string());
-    let model = std::env::var("LANDFALL_MODEL").unwrap_or_else(|_| "qwen2.5:3b".to_string());
-    let key = std::env::var("LANDFALL_API_KEY").unwrap_or_default();
-    let mut planner = OpenAiCompatible::new(UreqTransport, base, model, key);
+    let mut planner = planner()?;
     let outcome = server.run_plan(&mut planner, goal, 20, std::env::var("LANDFALL_NO_IMAGE").is_err())?;
     println!("{outcome}");
     Ok(())

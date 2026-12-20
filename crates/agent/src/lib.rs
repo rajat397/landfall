@@ -5,6 +5,7 @@ pub mod audio;
 pub mod audit;
 pub mod mcp;
 pub mod planner;
+pub mod providers;
 pub mod supervisor;
 
 pub use mcp::McpServer;
