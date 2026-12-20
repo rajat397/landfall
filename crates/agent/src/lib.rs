@@ -2,6 +2,7 @@
 
 pub mod approval;
 pub mod mcp;
+pub mod planner;
 pub mod supervisor;
 
 pub use mcp::McpServer;
