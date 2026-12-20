@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Landfall - click Share once</title>
+<style>
+  body { font: 18px/1.6 system-ui, sans-serif; max-width: 720px; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.6rem; } .big { font-size: 1.3rem; }
+  .box { border: 2px solid #2563eb; border-radius: 10px; padding: 1rem 1.2rem; margin: 1.5rem 0; }
+  code { font-family: ui-monospace, monospace; background: #1113; padding: .1rem .3rem; border-radius: 4px; }
+  ol li { margin: .6rem 0; }
+</style>
+</head>
+<body>
+<h1>Landfall needs one click</h1>
+
+<div class="box">
+<p class="big"><b>A "Share your screen" dialog is opening now.</b></p>
+<ol>
+  <li>Pick the screen that shows your desktop.</li>
+  <li>Click <b>Share</b>.</li>
+</ol>
+<p>Nothing is captured until you do. You can stop sharing at any time from the
+screen-sharing indicator in the top bar.</p>
+</div>
+
+<p>Why a click: on Wayland, no app may read the screen without your consent -
+that is the compositor's rule, not Landfall's.</p>
+
+<p>If you don't see the dialog, press <code>Alt+Tab</code> or check the top bar;
+it may be behind this window.</p>
+
+<p>After you share, the agent confirms the frame size in the terminal and the
+test finishes by itself.</p>
+</body>
+</html>
