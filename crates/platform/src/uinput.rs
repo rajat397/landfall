@@ -368,13 +368,15 @@ mod tests {
     fn ascii_typing_maps_to_a_us_layout() {
         let events = events_for(&Action::Type { text: "Hi!".into() }, 100, 100).unwrap();
         let codes: Vec<u16> = events.iter().map(|e| e.code()).collect();
-        // "H" = shift, H, H, shift; "i" = I, I; "!" = shift, 1, 1, shift.
+        // One SYN per character: "H" = shift,H,H,shift,SYN; "i" = I,I,SYN;
+        // "!" = shift,1,1,shift,SYN; then the action's final SYN.
         assert_eq!(codes[0], KeyCode::KEY_LEFTSHIFT.0);
         assert_eq!(codes[1], KeyCode::KEY_H.0);
         assert_eq!(codes[3], KeyCode::KEY_LEFTSHIFT.0);
-        assert_eq!(codes[4], KeyCode::KEY_I.0);
-        assert_eq!(codes[6], KeyCode::KEY_LEFTSHIFT.0);
-        assert_eq!(codes[7], KeyCode::KEY_1.0);
+        assert_eq!(codes[5], KeyCode::KEY_I.0);
+        assert_eq!(codes[8], KeyCode::KEY_LEFTSHIFT.0);
+        assert_eq!(codes[9], KeyCode::KEY_1.0);
+        assert_eq!(codes[13], 0); // SYN_REPORT at the end of the action
     }
 
     #[test]
