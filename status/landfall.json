@@ -52,8 +52,11 @@
     },
     {
       "id": "approval-card",
-      "status": "pending",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent approval_ui",
+      "expect": "test result: ok",
+      "note": "egui window clicked live (Approve); X11-only for now"
     },
     {
       "id": "standalone-planner",
