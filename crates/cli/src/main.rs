@@ -29,6 +29,7 @@ fn main() -> ExitCode {
             }
         }
         Some("listen") => run_listen(),
+        Some("voice") => run_voice(),
         Some("run") => {
             let goal = args[2..].join(" ");
             if goal.trim().is_empty() {
@@ -196,6 +197,54 @@ fn run_listen() -> Result<(), String> {
         }
     }
     println!("captured {count} chunks (nothing stored)");
+    Ok(())
+}
+
+/// Record a few seconds, then transcribe them with Gemini. Nothing is stored.
+fn run_voice() -> Result<(), String> {
+    use landfall_agent::audio::Chunker;
+    use landfall_io::AudioIn;
+    use base64::Engine as _;
+
+    let mut mic =
+        landfall_platform::audio::CpalAudioIn::open().map_err(|e| format!("microphone: {e}"))?;
+    let mut chunker = Chunker::new(4096);
+    let mut samples: Vec<i16> = Vec::new();
+    let (mut rate, mut channels) = (16000u32, 1u8);
+    eprintln!("landfall: listening for about three seconds...");
+    while samples.len() < 48000 {
+        match mic.next_chunk() {
+            Ok(Some(chunk)) => {
+                rate = chunk.sample_rate;
+                channels = chunk.channels;
+                for complete in chunker.push(&chunk.samples) {
+                    samples.extend(complete);
+                }
+            }
+            Ok(None) | Err(_) => break,
+        }
+    }
+    if samples.is_empty() {
+        return Err("no audio captured".to_string());
+    }
+
+    let wav = landfall_agent::voice::wav(&samples, rate, channels);
+    let encoded = base64::engine::general_purpose::STANDARD.encode(wav);
+    let provider = std::env::var("LANDFALL_PROVIDER").unwrap_or_else(|_| "google".to_string());
+    let path = auth_path().ok_or("no opencode auth.json for the API key")?;
+    let auth = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
+    let key = landfall_agent::providers::resolve(&provider, &auth)?.api_key;
+    let base = std::env::var("LANDFALL_BASE_URL")
+        .unwrap_or_else(|_| "https://generativelanguage.googleapis.com/v1beta".to_string());
+    let model = std::env::var("LANDFALL_MODEL").unwrap_or_else(|_| "gemini-3.8-flash".to_string());
+    let url = format!("{}/models/{model}:generateContent", base.trim_end_matches('/'));
+    let headers = vec![
+        ("x-goog-api-key".to_string(), key),
+        ("Content-Type".to_string(), "application/json".to_string()),
+    ];
+    let body = landfall_agent::voice::transcription_body(&encoded);
+    let response = UreqTransport.post_json(&url, &headers, &body)?;
+    println!("{}", landfall_agent::voice::parse_transcription(&response)?);
     Ok(())
 }
 

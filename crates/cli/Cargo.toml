@@ -14,4 +14,5 @@ landfall-agent = { path = "../agent" }
 landfall-core = { path = "../core" }
 landfall-io = { path = "../io" }
 landfall-platform = { path = "../platform" }
+base64 = "0.22"
 ureq = "2"

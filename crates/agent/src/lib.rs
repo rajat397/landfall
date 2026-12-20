@@ -8,6 +8,7 @@ pub mod mcp;
 pub mod planner;
 pub mod providers;
 pub mod supervisor;
+pub mod voice;
 
 pub use mcp::McpServer;
 pub use supervisor::{Command, Decision, Effect, Event, Mode, Notice, Supervisor};

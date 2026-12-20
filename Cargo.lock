@@ -1679,6 +1679,7 @@ dependencies = [
 name = "landfall-cli"
 version = "0.1.0"
 dependencies = [
+ "base64",
  "landfall-agent",
  "landfall-core",
  "landfall-io",
