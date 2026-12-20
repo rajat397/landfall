@@ -7,7 +7,7 @@
 
 use landfall_agent::approval::TtyApprover;
 use landfall_agent::mcp::McpServer;
-use landfall_agent::planner::{Gemini, OpenAiCompatible, OpenAiResponses, PlanContext, Planner, Transport};
+use landfall_agent::planner::{Gemini, OpenAiCompatible, OpenAiResponses, OpenCodeServer, PlanContext, Planner, Transport};
 use landfall_agent::supervisor::Supervisor;
 use landfall_core::policy::Policy;
 use landfall_io::{Capture, Injector};
@@ -115,6 +115,18 @@ fn auth_path() -> Option<std::path::PathBuf> {
 /// LANDFALL_BASE_URL / LANDFALL_API_KEY win; otherwise LANDFALL_PROVIDER
 /// (default "opencode") selects from auth.json. LANDFALL_MODEL names the model.
 fn planner() -> Result<Box<dyn Planner>, String> {
+    if std::env::var("LANDFALL_API").as_deref() == Ok("opencode-server") {
+        let base = std::env::var("LANDFALL_BASE_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:4096".to_string());
+        let mut adapter = OpenCodeServer::new(UreqTransport, base);
+        if let (Ok(provider), Ok(model)) = (
+            std::env::var("LANDFALL_OPENCODE_PROVIDER"),
+            std::env::var("LANDFALL_OPENCODE_MODEL"),
+        ) {
+            adapter = adapter.with_model(provider, model);
+        }
+        return Ok(Box::new(adapter));
+    }
     let (base, key) = match (
         std::env::var("LANDFALL_BASE_URL"),
         std::env::var("LANDFALL_API_KEY"),

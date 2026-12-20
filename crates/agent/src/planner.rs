@@ -334,6 +334,92 @@ impl<T: Transport> std::fmt::Debug for OpenAiResponses<T> {
     }
 }
 
+/// Planner that drives a local `opencode serve` instance.
+///
+/// This reuses opencode's own model access: it creates one session and sends
+/// each prompt to it, so the model, key and quota are whatever the server has.
+/// No credential passes through Landfall.
+pub struct OpenCodeServer<T: Transport> {
+    transport: T,
+    base_url: String,
+    model: Option<(String, String)>,
+    session: Option<String>,
+}
+
+impl<T: Transport> OpenCodeServer<T> {
+    pub fn new(transport: T, base_url: impl Into<String>) -> Self {
+        Self { transport, base_url: base_url.into(), model: None, session: None }
+    }
+
+    /// Ask the server for a specific model instead of its default.
+    pub fn with_model(mut self, provider: impl Into<String>, model: impl Into<String>) -> Self {
+        self.model = Some((provider.into(), model.into()));
+        self
+    }
+
+    fn post(&mut self, path: &str, body: &str) -> Result<String, String> {
+        let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
+        let headers = vec![("Content-Type".to_string(), "application/json".to_string())];
+        self.transport.post_json(&url, &headers, body)
+    }
+
+    pub fn request_body(&self, context: &PlanContext) -> String {
+        let mut body = json!({
+            "system": SYSTEM,
+            "parts": [{"type": "text", "text": user_text(context)}],
+        });
+        if let Some((provider, model)) = &self.model {
+            body["model"] = json!({"providerID": provider, "modelID": model});
+        }
+        body.to_string()
+    }
+
+    pub fn parse_response(body: &str) -> Result<PlanStep, String> {
+        let response: Value =
+            serde_json::from_str(body).map_err(|e| format!("response is not JSON: {e}"))?;
+        let parts = response["parts"]
+            .as_array()
+            .ok_or_else(|| "response has no parts".to_string())?;
+        let text: String = parts
+            .iter()
+            .filter(|part| part["type"] == "text")
+            .filter_map(|part| part["text"].as_str())
+            .collect();
+        if text.is_empty() {
+            return Err("response has no text part".to_string());
+        }
+        parse_step_text(&text)
+    }
+}
+
+impl<T: Transport> Planner for OpenCodeServer<T> {
+    fn next(&mut self, context: &PlanContext) -> Result<PlanStep, String> {
+        if self.session.is_none() {
+            let response = self.post("/session", "{}")?;
+            let created: Value = serde_json::from_str(&response)
+                .map_err(|e| format!("session create is not JSON: {e}"))?;
+            let id = created["id"]
+                .as_str()
+                .ok_or_else(|| "session create returned no id".to_string())?;
+            self.session = Some(id.to_string());
+        }
+        let id = self.session.clone().expect("set above");
+        let body = self.request_body(context);
+        let response = self.post(&format!("/session/{id}/message"), &body)?;
+        Self::parse_response(&response)
+    }
+}
+
+impl<T: Transport> std::fmt::Debug for OpenCodeServer<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenCodeServer")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("session", &self.session)
+            .finish()
+    }
+}
+
 // The key must never leak into logs.
 impl<T: Transport> std::fmt::Debug for OpenAiCompatible<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -579,5 +665,73 @@ mod tests {
         let text = format!("{:?}", responses(""));
         assert!(!text.contains("r-key"));
         assert!(text.contains("<redacted>"));
+    }
+
+    struct ScriptedTransport {
+        responses: std::collections::VecDeque<String>,
+        seen: Vec<(String, Vec<(String, String)>, String)>,
+    }
+
+    impl Transport for ScriptedTransport {
+        fn post_json(
+            &mut self,
+            url: &str,
+            headers: &[(String, String)],
+            body: &str,
+        ) -> Result<String, String> {
+            self.seen.push((url.to_string(), headers.to_vec(), body.to_string()));
+            self.responses.pop_front().ok_or_else(|| "no scripted response".to_string())
+        }
+    }
+
+    fn opencode_server(responses: Vec<String>) -> OpenCodeServer<ScriptedTransport> {
+        OpenCodeServer::new(
+            ScriptedTransport { responses: responses.into(), seen: Vec::new() },
+            "http://127.0.0.1:9",
+        )
+    }
+
+    fn context() -> PlanContext {
+        PlanContext { goal: "do it".into(), ..PlanContext::default() }
+    }
+
+    #[test]
+    fn opencode_server_creates_one_session_and_reuses_it() {
+        let session = json!({"id": "ses_1"}).to_string();
+        let answer = json!({
+            "info": {},
+            "parts": [{"type": "text", "text": "{\"step\":\"done\",\"text\":\"ok\"}"}]
+        })
+        .to_string();
+        let mut p = opencode_server(vec![session, answer.clone(), answer]);
+        assert_eq!(p.next(&context()).unwrap(), PlanStep::Done("ok".into()));
+        assert_eq!(p.next(&context()).unwrap(), PlanStep::Done("ok".into()));
+        let urls: Vec<&str> = p.transport.seen.iter().map(|(u, _, _)| u.as_str()).collect();
+        assert_eq!(
+            urls,
+            [
+                "http://127.0.0.1:9/session",
+                "http://127.0.0.1:9/session/ses_1/message",
+                "http://127.0.0.1:9/session/ses_1/message",
+            ]
+        );
+    }
+
+    #[test]
+    fn opencode_server_body_carries_the_model_when_set() {
+        let p = opencode_server(vec![]).with_model("opencode", "muse-ember-1.1-free");
+        let body: Value = serde_json::from_str(&p.request_body(&context())).unwrap();
+        assert_eq!(body["model"]["providerID"], "opencode");
+        assert_eq!(body["model"]["modelID"], "muse-ember-1.1-free");
+        assert_eq!(body["parts"][0]["type"], "text");
+    }
+
+    #[test]
+    fn opencode_server_rejects_bad_responses() {
+        assert!(OpenCodeServer::<ScriptedTransport>::parse_response("{}").is_err());
+        let empty = json!({"parts": [{"type": "tool"}]}).to_string();
+        assert!(OpenCodeServer::<ScriptedTransport>::parse_response(&empty).is_err());
+        let mut p = opencode_server(vec![json!({}).to_string()]);
+        assert!(p.next(&context()).is_err(), "a session without an id must error");
     }
 }
