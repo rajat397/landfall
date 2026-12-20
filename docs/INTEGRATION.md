@@ -60,3 +60,15 @@ Credentials stay at the gate; Landfall sees only authorized calls.
 - Any physical mouse/keyboard input pauses the session and cancels a pending
   approval.
 - `desktop_session panic` halts everything.
+
+## 5. Verified model endpoints (2026-12-20)
+
+| Endpoint | Model | Result |
+|---|---|---|
+| `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-lightning-30b-a3b` | works - returned a real `Ask` step |
+| `https://integrate.api.nvidia.com/v1` | `nvidia/nemotron-3.5-bolt-e4b` | 502 upstream |
+| `https://integrate.api.nvidia.com/v1` | `google/gemma-3-*` | 404, not available to this account |
+| `https://openrouter.ai/api/v1` | `google/gemma-4-*-it:free` | 429, shared free pool |
+
+Run: `LANDFALL_BASE_URL=... LANDFALL_MODEL=... LANDFALL_API_KEY=... landfall plan "<goal>"`.
+Keys are read from opencode's auth store at test time and never written to the repo.
