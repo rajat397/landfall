@@ -25,17 +25,20 @@
     {
       "id": "wayland-capture",
       "status": "pending",
-      "note": "verified manually 2026-12-20 (1920x1080 non-black); no automated check yet"
+      "note": "verified manually 2026-12-20 (1920x1080 non-black); no automated check yet",
+      "required": true
     },
     {
       "id": "x11-capture",
       "status": "pending",
-      "note": "works, but black under a Wayland session; no automated check yet"
+      "note": "works, but black under a Wayland session; no automated check yet",
+      "required": true
     },
     {
       "id": "uinput-typing",
       "status": "pending",
-      "note": "confirmed by the user in gedit; no automated desktop check yet"
+      "note": "confirmed by the user in gedit; no automated desktop check yet",
+      "required": true
     },
     {
       "id": "observe-delivers-pixels",
@@ -46,16 +49,19 @@
     },
     {
       "id": "approval-card",
-      "status": "pending"
+      "status": "pending",
+      "required": true
     },
     {
       "id": "standalone-planner",
-      "status": "pending"
+      "status": "pending",
+      "required": true
     },
     {
       "id": "agentid-boundary",
       "status": "pending",
-      "note": "documented in docs/INTEGRATION.md; never wrapped in practice"
+      "note": "documented in docs/INTEGRATION.md; never wrapped in practice",
+      "required": true
     },
     {
       "id": "approval-channel-separation",
@@ -67,24 +73,28 @@
     {
       "id": "control-preemption",
       "status": "pending",
-      "note": "reader thread raises a flag on pause/panic/stop; action batches and Wait are interrupted (is_control unit-tested). A blocking capture can still delay preemption up to its timeout, so this stays pending."
+      "note": "reader thread raises a flag on pause/panic/stop; action batches and Wait are interrupted (is_control unit-tested). A blocking capture can still delay preemption up to its timeout, so this stays pending.",
+      "required": true
     },
     {
       "id": "observe-respects-pause",
       "status": "done",
       "check": "cargo test -p landfall-agent --test mcp observe_is_refused_after_pause",
-      "expect": "test result: ok"
+      "expect": "test result: ok",
+      "required": true
     },
     {
       "id": "pending-proposal-overwrite",
       "status": "done",
       "check": "cargo test -p landfall-agent --test supervisor a_second_proposal_does_not_overwrite_a_pending_approval",
-      "expect": "test result: ok"
+      "expect": "test result: ok",
+      "required": true
     },
     {
       "id": "tty-approval-ui",
       "status": "pending",
-      "note": "TtyApprover implemented (card on /dev/tty, fail closed without one); needs an interactive run to verify the card and prompt"
+      "note": "TtyApprover implemented (card on /dev/tty, fail closed without one); needs an interactive run to verify the card and prompt",
+      "required": true
     }
   ]
 }

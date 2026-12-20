@@ -13,6 +13,8 @@ use serde_json::{json, Value};
 pub struct PlanContext {
     pub goal: String,
     pub observation: Option<String>,
+    /// Base64 PNG of the current screen, if the caller captured one.
+    pub image: Option<String>,
     pub history: Vec<String>,
 }
 
@@ -84,13 +86,21 @@ impl<T: Transport> OpenAiCompatible<T> {
                 user.push_str(&format!("- {line}\n"));
             }
         }
+        // A vision model needs the frame itself; text models get plain text.
+        let content = match &context.image {
+            Some(image) => json!([
+                {"type": "text", "text": user},
+                {"type": "image_url", "image_url": {"url": format!("data:image/png;base64,{image}")}},
+            ]),
+            None => Value::String(user),
+        };
         json!({
             "model": self.model,
             "temperature": 0,
             "response_format": {"type": "json_object"},
             "messages": [
                 {"role": "system", "content": SYSTEM},
-                {"role": "user", "content": user},
+                {"role": "user", "content": content},
             ],
         })
         .to_string()
@@ -194,11 +204,34 @@ mod tests {
             goal: "open settings".into(),
             observation: Some("1920x1080".into()),
             history: vec!["clicked".into()],
+            ..PlanContext::default()
         });
         assert!(body.contains("open settings"));
         assert!(body.contains("1920x1080"));
         assert!(body.contains("clicked"));
         assert!(!body.contains("secret-key"));
+    }
+
+    #[test]
+    fn an_image_becomes_a_data_url_part() {
+        let p = planner("");
+        let body = p.request_body(&PlanContext {
+            goal: "look".into(),
+            image: Some("QUJD".into()),
+            ..PlanContext::default()
+        });
+        let value: Value = serde_json::from_str(&body).unwrap();
+        let content = &value["messages"][1]["content"];
+        assert_eq!(content[1]["type"], "image_url");
+        assert_eq!(content[1]["image_url"]["url"], "data:image/png;base64,QUJD");
+    }
+
+    #[test]
+    fn without_an_image_the_content_is_plain_text() {
+        let p = planner("");
+        let body = p.request_body(&PlanContext { goal: "look".into(), ..PlanContext::default() });
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert!(value["messages"][1]["content"].is_string());
     }
 
     #[test]
