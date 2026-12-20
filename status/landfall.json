@@ -24,9 +24,10 @@
     },
     {
       "id": "wayland-capture",
-      "status": "pending",
-      "note": "verified manually 2026-12-20 (1920x1080 non-black); no automated check yet",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "PATH=$HOME/.cargo/bin:$PATH cargo test -p landfall-platform --test wayland_live -- --ignored",
+      "expect": "test result: ok"
     },
     {
       "id": "x11-capture",
