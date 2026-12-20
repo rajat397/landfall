@@ -83,16 +83,7 @@ impl<T: Transport> OpenAiCompatible<T> {
 
     /// The exact request body. Pure, so it is tested without a network.
     pub fn request_body(&self, context: &PlanContext) -> String {
-        let mut user = format!("Goal: {}\n", context.goal);
-        if let Some(observation) = &context.observation {
-            user.push_str(&format!("Observation: {observation}\n"));
-        }
-        if !context.history.is_empty() {
-            user.push_str("History:\n");
-            for line in &context.history {
-                user.push_str(&format!("- {line}\n"));
-            }
-        }
+        let user = user_text(context);
         // A vision model needs the frame itself; text models get plain text.
         let content = match &context.image {
             Some(image) => json!([
@@ -121,29 +112,7 @@ impl<T: Transport> OpenAiCompatible<T> {
         let content = response["choices"][0]["message"]["content"]
             .as_str()
             .ok_or_else(|| "response has no message content".to_string())?;
-        let step: Value =
-            serde_json::from_str(content).map_err(|e| format!("content is not JSON: {e}"))?;
-        match step["step"].as_str() {
-            Some("act") => {
-                let dtos: Vec<ActionDto> = serde_json::from_value(step["actions"].clone())
-                    .map_err(|e| format!("bad actions: {e}"))?;
-                let actions = dtos
-                    .iter()
-                    .map(ActionDto::to_core)
-                    .collect::<Result<Vec<_>, _>>()?;
-                if actions.is_empty() {
-                    return Err("an act step needs at least one action".to_string());
-                }
-                Ok(PlanStep::Act(actions))
-            }
-            Some("ask") => Ok(PlanStep::Ask(
-                step["text"].as_str().unwrap_or_default().to_string(),
-            )),
-            Some("done") => Ok(PlanStep::Done(
-                step["text"].as_str().unwrap_or_default().to_string(),
-            )),
-            other => Err(format!("unknown step {other:?}")),
-        }
+        parse_step_text(content)
     }
 }
 
@@ -156,6 +125,124 @@ impl<T: Transport> Planner for OpenAiCompatible<T> {
         ];
         let response = self.transport.post_json(&self.endpoint(), &headers, &body)?;
         self.parse_response(&response)
+    }
+}
+
+fn user_text(context: &PlanContext) -> String {
+    let mut user = format!("Goal: {}\n", context.goal);
+    if let Some(observation) = &context.observation {
+        user.push_str(&format!("Observation: {observation}\n"));
+    }
+    if !context.history.is_empty() {
+        user.push_str("History:\n");
+        for line in &context.history {
+            user.push_str(&format!("- {line}\n"));
+        }
+    }
+    user
+}
+
+/// Shared by every adapter: the model's text must be one step object.
+fn parse_step_text(text: &str) -> Result<PlanStep, String> {
+    let step: Value =
+        serde_json::from_str(text).map_err(|e| format!("content is not JSON: {e}"))?;
+    match step["step"].as_str() {
+        Some("act") => {
+            let dtos: Vec<ActionDto> = serde_json::from_value(step["actions"].clone())
+                .map_err(|e| format!("bad actions: {e}"))?;
+            let actions =
+                dtos.iter().map(ActionDto::to_core).collect::<Result<Vec<_>, _>>()?;
+            if actions.is_empty() {
+                return Err("an act step needs at least one action".to_string());
+            }
+            Ok(PlanStep::Act(actions))
+        }
+        Some("ask") => Ok(PlanStep::Ask(step["text"].as_str().unwrap_or_default().to_string())),
+        Some("done") => Ok(PlanStep::Done(step["text"].as_str().unwrap_or_default().to_string())),
+        other => Err(format!("unknown step {other:?}")),
+    }
+}
+
+/// Gemini's native `generateContent` adapter.
+///
+/// Needed because opencode's Google route (and Google itself) speaks the
+/// native API: `x-goog-api-key` plus `inlineData`, not OpenAI chat.
+pub struct Gemini<T: Transport> {
+    transport: T,
+    base_url: String,
+    model: String,
+    api_key: String,
+}
+
+impl<T: Transport> Gemini<T> {
+    pub fn new(
+        transport: T,
+        base_url: impl Into<String>,
+        model: impl Into<String>,
+        api_key: impl Into<String>,
+    ) -> Self {
+        Self {
+            transport,
+            base_url: base_url.into(),
+            model: model.into(),
+            api_key: api_key.into(),
+        }
+    }
+
+    fn endpoint(&self) -> String {
+        format!(
+            "{}/models/{}:generateContent",
+            self.base_url.trim_end_matches('/'),
+            self.model
+        )
+    }
+
+    pub fn request_body(&self, context: &PlanContext) -> String {
+        let mut parts = vec![json!({"text": user_text(context)})];
+        if let Some(image) = &context.image {
+            parts.push(json!({"inlineData": {"mimeType": "image/jpeg", "data": image}}));
+        }
+        json!({
+            "systemInstruction": {"parts": [{"text": SYSTEM}]},
+            "contents": [{"role": "user", "parts": parts}],
+            "generationConfig": {"temperature": 0, "responseMimeType": "application/json"},
+        })
+        .to_string()
+    }
+
+    pub fn parse_response(&self, body: &str) -> Result<PlanStep, String> {
+        let response: Value =
+            serde_json::from_str(body).map_err(|e| format!("response is not JSON: {e}"))?;
+        let parts = response["candidates"][0]["content"]["parts"]
+            .as_array()
+            .ok_or_else(|| "response has no candidates".to_string())?;
+        let text: String = parts.iter().filter_map(|part| part["text"].as_str()).collect();
+        if text.is_empty() {
+            return Err("candidate has no text".to_string());
+        }
+        parse_step_text(&text)
+    }
+}
+
+impl<T: Transport> Planner for Gemini<T> {
+    fn next(&mut self, context: &PlanContext) -> Result<PlanStep, String> {
+        let body = self.request_body(context);
+        let headers = vec![
+            ("x-goog-api-key".to_string(), self.api_key.clone()),
+            ("Content-Type".to_string(), "application/json".to_string()),
+        ];
+        let response = self.transport.post_json(&self.endpoint(), &headers, &body)?;
+        self.parse_response(&response)
+    }
+}
+
+impl<T: Transport> std::fmt::Debug for Gemini<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Gemini")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &"<redacted>")
+            .finish()
     }
 }
 
@@ -294,6 +381,60 @@ mod tests {
         let p = planner("");
         let text = format!("{p:?}");
         assert!(!text.contains("secret-key"));
+        assert!(text.contains("<redacted>"));
+    }
+
+    fn gemini(response: &str) -> Gemini<FakeTransport> {
+        Gemini::new(
+            FakeTransport { response: response.to_string(), seen: Vec::new() },
+            "https://g.test/v1beta",
+            "gemini-test",
+            "g-key",
+        )
+    }
+
+    #[test]
+    fn gemini_request_uses_the_native_shape() {
+        let p = gemini("");
+        let body = p.request_body(&PlanContext {
+            goal: "look".into(),
+            image: Some("QUJD".into()),
+            ..PlanContext::default()
+        });
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(value["contents"][0]["parts"][1]["inlineData"]["mimeType"], "image/jpeg");
+        assert_eq!(value["contents"][0]["parts"][1]["inlineData"]["data"], "QUJD");
+        assert!(value["systemInstruction"]["parts"][0]["text"].as_str().unwrap().contains("Linux desktop"));
+        assert!(!body.contains("g-key"));
+    }
+
+    #[test]
+    fn gemini_response_is_parsed() {
+        let p = gemini("");
+        let good = json!({"candidates":[{"content":{"parts":[{"text":"{\"step\":\"done\",\"text\":\"ok\"}"}]}}]}).to_string();
+        assert_eq!(p.parse_response(&good).unwrap(), PlanStep::Done("ok".into()));
+        assert!(p.parse_response("{}").is_err());
+        let empty = json!({"candidates":[{"content":{"parts":[]}}]}).to_string();
+        assert!(p.parse_response(&empty).is_err());
+    }
+
+    #[test]
+    fn gemini_next_targets_generate_content_with_the_key_header() {
+        let response = json!({"candidates":[{"content":{"parts":[{"text":"{\"step\":\"ask\",\"text\":\"q\"}"}]}}]}).to_string();
+        let mut p = gemini(&response);
+        assert_eq!(
+            p.next(&PlanContext { goal: "x".into(), ..PlanContext::default() }).unwrap(),
+            PlanStep::Ask("q".into())
+        );
+        let (url, headers, _) = &p.transport.seen[0];
+        assert!(url.ends_with("/models/gemini-test:generateContent"), "{url}");
+        assert!(headers.iter().any(|(k, v)| k == "x-goog-api-key" && v == "g-key"));
+    }
+
+    #[test]
+    fn gemini_debug_redacts_the_key() {
+        let text = format!("{:?}", gemini(""));
+        assert!(!text.contains("g-key"));
         assert!(text.contains("<redacted>"));
     }
 }

@@ -7,7 +7,7 @@
 
 use landfall_agent::approval::TtyApprover;
 use landfall_agent::mcp::McpServer;
-use landfall_agent::planner::{OpenAiCompatible, PlanContext, Planner, Transport};
+use landfall_agent::planner::{Gemini, OpenAiCompatible, PlanContext, Planner, Transport};
 use landfall_agent::supervisor::Supervisor;
 use landfall_core::policy::Policy;
 use landfall_io::{Capture, Injector};
@@ -114,7 +114,7 @@ fn auth_path() -> Option<std::path::PathBuf> {
 ///
 /// LANDFALL_BASE_URL / LANDFALL_API_KEY win; otherwise LANDFALL_PROVIDER
 /// (default "opencode") selects from auth.json. LANDFALL_MODEL names the model.
-fn planner() -> Result<OpenAiCompatible<UreqTransport>, String> {
+fn planner() -> Result<Box<dyn Planner>, String> {
     let (base, key) = match (
         std::env::var("LANDFALL_BASE_URL"),
         std::env::var("LANDFALL_API_KEY"),
@@ -145,7 +145,11 @@ fn planner() -> Result<OpenAiCompatible<UreqTransport>, String> {
         }
         Err(_) => "qwen2.5:3b".to_string(),
     };
-    Ok(OpenAiCompatible::new(UreqTransport, base, model, key))
+    if std::env::var("LANDFALL_API").as_deref() == Ok("gemini") {
+        Ok(Box::new(Gemini::new(UreqTransport, base, model, key)))
+    } else {
+        Ok(Box::new(OpenAiCompatible::new(UreqTransport, base, model, key)))
+    }
 }
 
 fn run_plan(goal: &str) -> Result<(), String> {
@@ -220,7 +224,8 @@ fn run_mcp() -> Result<(), String> {
 fn run_agent(goal: &str) -> Result<(), String> {
     let mut server = build_server()?;
     let mut planner = planner()?;
-    let outcome = server.run_plan(&mut planner, goal, 20, std::env::var("LANDFALL_NO_IMAGE").is_err())?;
+    let outcome =
+        server.run_plan(planner.as_mut(), goal, 20, std::env::var("LANDFALL_NO_IMAGE").is_err())?;
     println!("{outcome}");
     Ok(())
 }
