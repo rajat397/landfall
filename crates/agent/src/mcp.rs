@@ -9,7 +9,8 @@
 use crate::supervisor::{Command, Decision, Effect, Event, Mode, Notice, Supervisor};
 use landfall_core::action::Action;
 use landfall_core::tools::ToolName;
-use landfall_io::{Capture, Injector};
+use base64::Engine as _;
+use landfall_io::{Capture, Frame, Injector};
 use landfall_protocol::ActionDto;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
@@ -141,13 +142,30 @@ impl McpServer {
                 json!({"mode": mode_str(self.supervisor.mode()), "results": results})
             }
             "desktop_observe" => match self.capture.next_frame() {
-                Ok(Some(frame)) => json!({
-                    "seq": frame.seq,
-                    "width": frame.width,
-                    "height": frame.height,
-                    "ts_ms": frame.ts_ms,
-                    "bytes_len": frame.bytes.len(),
-                }),
+                Ok(Some(frame)) => {
+                    let meta = json!({
+                        "seq": frame.seq,
+                        "width": frame.width,
+                        "height": frame.height,
+                        "ts_ms": frame.ts_ms,
+                        "bytes_len": frame.bytes.len(),
+                    });
+                    // The model needs the picture, not only its size.
+                    let image = json!({
+                        "type": "image",
+                        "data": base64::engine::general_purpose::STANDARD
+                            .encode(encode_png(&frame).unwrap_or_default()),
+                        "mimeType": "image/png",
+                    });
+                    return Ok(json!({
+                        "content": [
+                            {"type": "text", "text": meta.to_string()},
+                            image,
+                        ],
+                        "structuredContent": meta,
+                        "isError": false,
+                    }));
+                }
                 Ok(None) => json!({"frame": null}),
                 Err(err) => json!({"error": format!("{err:?}")}),
             },
@@ -183,6 +201,16 @@ impl McpServer {
         }
         Value::Array(out)
     }
+}
+
+/// Encode a captured frame as PNG. Frames are RGBA, four bytes per pixel.
+fn encode_png(frame: &Frame) -> Option<Vec<u8>> {
+    use image::ImageEncoder as _;
+    let mut out = Vec::new();
+    image::codecs::png::PngEncoder::new(&mut out)
+        .write_image(&frame.bytes, frame.width, frame.height, image::ExtendedColorType::Rgba8)
+        .ok()?;
+    Some(out)
 }
 
 fn encode_action(action: &Action) -> Value {

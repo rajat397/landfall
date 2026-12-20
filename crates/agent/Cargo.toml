@@ -9,4 +9,6 @@ description = "Session supervisor for Landfall: a pure state machine over the sa
 landfall-core = { path = "../core" }
 landfall-io = { path = "../io" }
 landfall-protocol = { path = "../protocol" }
+base64 = "0.22"
+image = { version = "0.25", default-features = false, features = ["png"] }
 serde_json = "1"

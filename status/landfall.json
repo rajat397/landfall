@@ -39,8 +39,10 @@
     },
     {
       "id": "observe-delivers-pixels",
-      "status": "pending",
-      "note": "designed; currently metadata only"
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --test mcp observe_delivers_a_real_png_image",
+      "expect": "test result: ok"
     },
     {
       "id": "approval-card",

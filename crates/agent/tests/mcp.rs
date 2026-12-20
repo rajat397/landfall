@@ -13,7 +13,7 @@ fn server() -> McpServer {
             seq: 1,
             width: 2,
             height: 2,
-            bytes: vec![1, 2, 3, 4],
+            bytes: vec![0; 16],
             ts_ms: 10,
         }])),
         Box::new(FakeInjector::default()),
@@ -98,7 +98,7 @@ fn observe_returns_frame_metadata() {
     let mut s = server();
     let r = call(&mut s, 10, "desktop_observe", json!({}));
     assert_eq!(r["result"]["structuredContent"]["seq"], 1);
-    assert_eq!(r["result"]["structuredContent"]["bytes_len"], 4);
+    assert_eq!(r["result"]["structuredContent"]["bytes_len"], 16);
 }
 
 #[test]
@@ -127,4 +127,21 @@ fn notifications_get_no_response() {
     let mut s = server();
     let line = json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string();
     assert!(s.handle_line(&line).is_none());
+}
+
+#[test]
+fn observe_delivers_a_real_png_image() {
+    use base64::Engine as _;
+    let mut s = server();
+    let r = call(&mut s, 20, "desktop_observe", json!({}));
+    let content = r["result"]["content"].as_array().unwrap();
+    let image = content.iter().find(|p| p["type"] == "image").expect("an image part");
+    assert_eq!(image["mimeType"], "image/png");
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(image["data"].as_str().unwrap())
+        .unwrap();
+    assert_eq!(&data[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+    // It decodes as an image of the frame's size.
+    let decoded = image::load_from_memory(&data).unwrap();
+    assert_eq!((decoded.width(), decoded.height()), (2, 2));
 }
