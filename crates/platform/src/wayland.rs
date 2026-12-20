@@ -122,12 +122,22 @@ async fn open_portal_stream() -> IoResult<(u32, OwnedFd, u32, u32)> {
 
     let proxy = Screencast::new().await.map_err(other)?;
     let session = proxy.create_session(CreateSessionOptions::default()).await.map_err(other)?;
+    // Reuse the portal's restore token so the share dialog is shown once.
+    let restore = read_token();
     proxy
-        .select_sources(&session, SelectSourcesOptions::default().set_cursor_mode(CursorMode::EMBEDDED))
+        .select_sources(
+            &session,
+            SelectSourcesOptions::default()
+                .set_cursor_mode(CursorMode::EMBEDDED)
+                .set_restore_token(restore.as_deref()),
+        )
         .await
         .map_err(other)?;
     let request = proxy.start(&session, None, StartCastOptions::default()).await.map_err(other)?;
     let streams = request.response().map_err(other)?;
+    if let Some(token) = streams.restore_token() {
+        write_token(token);
+    }
     let stream = streams.streams().first().ok_or(IoError::Unavailable)?;
     let node = stream.pipe_wire_node_id();
     let (width, height) = stream.size().unwrap_or((1920, 1080));
@@ -136,6 +146,51 @@ async fn open_portal_stream() -> IoResult<(u32, OwnedFd, u32, u32)> {
         .await
         .map_err(other)?;
     Ok((node, fd, width.max(1) as u32, height.max(1) as u32))
+}
+
+/// Where the portal's restore token is kept between runs.
+fn token_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_STATE_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| std::path::PathBuf::from(h).join(".local/state")))?;
+    Some(base.join("landfall").join("restore-token"))
+}
+
+fn read_token_from(path: &std::path::Path) -> Option<String> {
+    let token = std::fs::read_to_string(path).ok()?;
+    let token = token.trim().to_string();
+    (!token.is_empty()).then_some(token)
+}
+
+fn write_token_to(path: &std::path::Path, token: &str) {
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(path, token);
+}
+
+fn read_token() -> Option<String> {
+    read_token_from(&token_path()?)
+}
+
+fn write_token(token: &str) {
+    if let Some(path) = token_path() {
+        write_token_to(&path, token);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn restore_token_round_trips() {
+        let path = std::env::temp_dir().join(format!("landfall-token-{}", std::process::id()));
+        write_token_to(&path, "  token-123\n");
+        assert_eq!(read_token_from(&path).as_deref(), Some("token-123"));
+        let _ = std::fs::remove_file(&path);
+        assert_eq!(read_token_from(&path), None);
+    }
 }
 
 fn now_ms() -> u64 {
