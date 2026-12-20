@@ -142,10 +142,27 @@ fn user_text(context: &PlanContext) -> String {
     user
 }
 
-/// Shared by every adapter: the model's text must be one step object.
+/// The first `{...}` span in `text`, for models that wrap JSON in prose or a
+/// markdown fence.
+fn extract_json(text: &str) -> Option<&str> {
+    let start = text.find('{')?;
+    let end = text.rfind('}')?;
+    (end > start).then(|| &text[start..=end])
+}
+
+/// Shared by every adapter: the model's text must contain one step object.
+///
+/// Strict JSON is preferred; otherwise the first object is extracted, because
+/// chat agents often add a sentence around their answer.
 fn parse_step_text(text: &str) -> Result<PlanStep, String> {
-    let step: Value =
-        serde_json::from_str(text).map_err(|e| format!("content is not JSON: {e}"))?;
+    let step: Value = match serde_json::from_str(text) {
+        Ok(value) => value,
+        Err(first) => {
+            let candidate = extract_json(text)
+                .ok_or_else(|| format!("content is not JSON: {first}"))?;
+            serde_json::from_str(candidate).map_err(|e| format!("content is not JSON: {e}"))?
+        }
+    };
     match step["step"].as_str() {
         Some("act") => {
             let dtos: Vec<ActionDto> = serde_json::from_value(step["actions"].clone())
@@ -526,6 +543,13 @@ mod tests {
         let p = planner("");
         assert_eq!(p.parse_response(&wrapped(r#"{"step":"ask","text":"which app?"}"#)).unwrap(), PlanStep::Ask("which app?".into()));
         assert_eq!(p.parse_response(&wrapped(r#"{"step":"done","text":"ok"}"#)).unwrap(), PlanStep::Done("ok".into()));
+    }
+
+    #[test]
+    fn step_json_is_extracted_from_surrounding_prose() {
+        let wrapped = "Here is my plan:\n```json\n{\"step\":\"done\",\"text\":\"ok\"}\n```\nThat's all.";
+        assert_eq!(parse_step_text(wrapped).unwrap(), PlanStep::Done("ok".into()));
+        assert!(parse_step_text("no object here").is_err());
     }
 
     #[test]
