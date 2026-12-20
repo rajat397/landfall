@@ -177,11 +177,13 @@ impl McpServer {
                 Ok(None) => return Err("capture ended".to_string()),
                 Err(err) => return Err(format!("capture failed: {err}")),
             };
-            let png = encode_png(&frame).ok_or("could not encode the frame")?;
             context.observation = Some(format!("{}x{}", frame.width, frame.height));
             // Text-only models reject image parts, so it is the caller's call.
-            context.image = include_image
-                .then(|| base64::engine::general_purpose::STANDARD.encode(png));
+            context.image = if include_image {
+                Some(encode_for_model(&frame).ok_or("could not encode the frame")?)
+            } else {
+                None
+            };
             match planner.next(&context)? {
                 PlanStep::Act(actions) => {
                     let effects = self.supervisor.handle(Event::Proposal(actions.clone()));
@@ -397,6 +399,31 @@ fn encode_png(frame: &Frame) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// A frame small enough to send to a model: at most 1280 wide, JPEG.
+///
+/// Full-resolution PNGs are wasteful and some providers' safety screening
+/// times out on them. Returns base64.
+pub fn encode_for_model(frame: &Frame) -> Option<String> {
+    use image::ImageEncoder as _;
+    let expected = (frame.width as usize).checked_mul(frame.height as usize)?.checked_mul(4)?;
+    if frame.bytes.len() != expected {
+        return None;
+    }
+    let rgba = image::RgbaImage::from_raw(frame.width, frame.height, frame.bytes.clone())?;
+    let rgb = image::DynamicImage::ImageRgba8(rgba).to_rgb8();
+    let scaled = if rgb.width() > 1280 {
+        let height = (u64::from(rgb.height()) * 1280 / u64::from(rgb.width())).max(1) as u32;
+        image::imageops::resize(&rgb, 1280, height, image::imageops::FilterType::Triangle)
+    } else {
+        rgb
+    };
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 70)
+        .encode_image(&scaled)
+        .ok()?;
+    Some(base64::engine::general_purpose::STANDARD.encode(out))
+}
+
 fn encode_action(action: &Action) -> Value {
     serde_json::to_value(ActionDto::from(action)).unwrap_or(Value::Null)
 }
@@ -577,5 +604,14 @@ mod tests {
             r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"desktop_observe","arguments":{}}}"#,
         );
         assert!(seen.load(Ordering::SeqCst), "capture must receive the preempt flag");
+    }
+
+    #[test]
+    fn model_frames_are_downscaled_jpeg() {
+        use base64::Engine as _;
+        let frame = landfall_io::Frame { seq: 1, width: 2, height: 2, bytes: vec![0; 16], ts_ms: 0 };
+        let data = super::encode_for_model(&frame).expect("encode");
+        let bytes = base64::engine::general_purpose::STANDARD.decode(data).unwrap();
+        assert_eq!(&bytes[..2], &[0xff, 0xd8], "JPEG magic");
     }
 }
