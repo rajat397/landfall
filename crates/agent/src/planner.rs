@@ -437,6 +437,87 @@ impl<T: Transport> std::fmt::Debug for OpenCodeServer<T> {
     }
 }
 
+/// Anthropic Messages API adapter (`/messages`, `x-api-key`).
+pub struct AnthropicMessages<T: Transport> {
+    transport: T,
+    base_url: String,
+    model: String,
+    api_key: String,
+}
+
+impl<T: Transport> AnthropicMessages<T> {
+    pub fn new(
+        transport: T,
+        base_url: impl Into<String>,
+        model: impl Into<String>,
+        api_key: impl Into<String>,
+    ) -> Self {
+        Self { transport, base_url: base_url.into(), model: model.into(), api_key: api_key.into() }
+    }
+
+    fn endpoint(&self) -> String {
+        format!("{}/messages", self.base_url.trim_end_matches('/'))
+    }
+
+    pub fn request_body(&self, context: &PlanContext) -> String {
+        let mut content = vec![json!({"type": "text", "text": user_text(context)})];
+        if let Some(image) = &context.image {
+            content.push(json!({
+                "type": "image",
+                "source": {"type": "base64", "media_type": "image/jpeg", "data": image},
+            }));
+        }
+        json!({
+            "model": self.model,
+            "max_tokens": 1024,
+            "temperature": 0,
+            "system": SYSTEM,
+            "messages": [{"role": "user", "content": content}],
+        })
+        .to_string()
+    }
+
+    pub fn parse_response(&self, body: &str) -> Result<PlanStep, String> {
+        let response: Value =
+            serde_json::from_str(body).map_err(|e| format!("response is not JSON: {e}"))?;
+        let blocks = response["content"]
+            .as_array()
+            .ok_or_else(|| "response has no content".to_string())?;
+        let text: String = blocks
+            .iter()
+            .filter(|block| block["type"] == "text")
+            .filter_map(|block| block["text"].as_str())
+            .collect();
+        if text.is_empty() {
+            return Err("response has no text block".to_string());
+        }
+        parse_step_text(&text)
+    }
+}
+
+impl<T: Transport> Planner for AnthropicMessages<T> {
+    fn next(&mut self, context: &PlanContext) -> Result<PlanStep, String> {
+        let body = self.request_body(context);
+        let headers = vec![
+            ("x-api-key".to_string(), self.api_key.clone()),
+            ("anthropic-version".to_string(), "2023-06-01".to_string()),
+            ("Content-Type".to_string(), "application/json".to_string()),
+        ];
+        let response = self.transport.post_json(&self.endpoint(), &headers, &body)?;
+        self.parse_response(&response)
+    }
+}
+
+impl<T: Transport> std::fmt::Debug for AnthropicMessages<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("AnthropicMessages")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &"<redacted>")
+            .finish()
+    }
+}
+
 // The key must never leak into logs.
 impl<T: Transport> std::fmt::Debug for OpenAiCompatible<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -748,6 +829,60 @@ mod tests {
         assert_eq!(body["model"]["providerID"], "opencode");
         assert_eq!(body["model"]["modelID"], "muse-ember-1.1-free");
         assert_eq!(body["parts"][0]["type"], "text");
+    }
+
+    fn anthropic(response: &str) -> AnthropicMessages<FakeTransport> {
+        AnthropicMessages::new(
+            FakeTransport { response: response.to_string(), seen: Vec::new() },
+            "https://a.test/v1",
+            "claude-test",
+            "a-key",
+        )
+    }
+
+    #[test]
+    fn anthropic_request_uses_messages_shape() {
+        let body = anthropic("").request_body(&PlanContext {
+            goal: "look".into(),
+            image: Some("QUJD".into()),
+            ..PlanContext::default()
+        });
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert!(value["system"].as_str().unwrap().contains("Linux desktop"));
+        assert_eq!(value["messages"][0]["content"][1]["type"], "image");
+        assert_eq!(value["messages"][0]["content"][1]["source"]["data"], "QUJD");
+        assert!(!body.contains("a-key"));
+    }
+
+    #[test]
+    fn anthropic_text_blocks_are_parsed() {
+        let p = anthropic("");
+        let good = json!({"content":[{"type":"text","text":"{\"step\":\"done\",\"text\":\"ok\"}"}]}).to_string();
+        assert_eq!(p.parse_response(&good).unwrap(), PlanStep::Done("ok".into()));
+        assert!(p.parse_response("{}").is_err());
+        let empty = json!({"content":[{"type":"tool_use"}]}).to_string();
+        assert!(p.parse_response(&empty).is_err());
+    }
+
+    #[test]
+    fn anthropic_next_sends_the_key_and_version_headers() {
+        let answer = json!({"content":[{"type":"text","text":"{\"step\":\"ask\",\"text\":\"q\"}"}]}).to_string();
+        let mut p = anthropic(&answer);
+        assert_eq!(
+            p.next(&PlanContext { goal: "x".into(), ..PlanContext::default() }).unwrap(),
+            PlanStep::Ask("q".into())
+        );
+        let (url, headers, _) = &p.transport.seen[0];
+        assert_eq!(url, "https://a.test/v1/messages");
+        assert!(headers.iter().any(|(k, v)| k == "x-api-key" && v == "a-key"));
+        assert!(headers.iter().any(|(k, _)| k == "anthropic-version"));
+    }
+
+    #[test]
+    fn anthropic_debug_redacts_the_key() {
+        let text = format!("{:?}", anthropic(""));
+        assert!(!text.contains("a-key"));
+        assert!(text.contains("<redacted>"));
     }
 
     #[test]

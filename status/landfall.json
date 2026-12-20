@@ -55,8 +55,11 @@
     },
     {
       "id": "standalone-planner",
-      "status": "pending",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --test mcp run_plan_acts_then_finishes",
+      "expect": "test result: ok",
+      "note": "adapters: OpenAI chat, Responses, Gemini native, Anthropic Messages, opencode server; loop live-verified on the desktop"
     },
     {
       "id": "agentid-boundary",

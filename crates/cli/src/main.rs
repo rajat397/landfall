@@ -7,7 +7,7 @@
 
 use landfall_agent::approval::TtyApprover;
 use landfall_agent::mcp::McpServer;
-use landfall_agent::planner::{Gemini, OpenAiCompatible, OpenAiResponses, OpenCodeServer, PlanContext, Planner, Transport};
+use landfall_agent::planner::{AnthropicMessages, Gemini, OpenAiCompatible, OpenAiResponses, OpenCodeServer, PlanContext, Planner, Transport};
 use landfall_agent::supervisor::Supervisor;
 use landfall_core::policy::Policy;
 use landfall_io::{Capture, Injector};
@@ -160,6 +160,7 @@ fn planner() -> Result<Box<dyn Planner>, String> {
     match std::env::var("LANDFALL_API").as_deref() {
         Ok("gemini") => Ok(Box::new(Gemini::new(UreqTransport, base, model, key))),
         Ok("responses") => Ok(Box::new(OpenAiResponses::new(UreqTransport, base, model, key))),
+        Ok("anthropic") => Ok(Box::new(AnthropicMessages::new(UreqTransport, base, model, key))),
         _ => Ok(Box::new(OpenAiCompatible::new(UreqTransport, base, model, key))),
     }
 }
