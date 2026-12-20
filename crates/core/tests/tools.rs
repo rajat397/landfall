@@ -63,6 +63,13 @@ fn paused_batch_is_blocked() {
 }
 
 #[test]
+fn one_budget_covers_the_whole_batch_by_design() {
+    // Approval is per batch, not per action: the user approves what they see.
+    let state = SessionState { approvals_left: 1, ..SessionState::default() };
+    assert!(batch_is_allowed(&[click(), click(), click()], &state, &Policy::default()));
+}
+
+#[test]
 fn one_blocked_action_blocks_the_batch() {
     let policy = Policy::default();
     let state = SessionState { approvals_left: 1, ..SessionState::default() };

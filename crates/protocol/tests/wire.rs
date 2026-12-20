@@ -1,14 +1,14 @@
 //! Golden round-trip tests for the wire format (M0 acceptance).
 
 use landfall_core::action::{Action, Button, Key, Modifiers};
-use landfall_protocol::{ActionDto, AudioChunk, Envelope, Event, FrameMeta, PROTOCOL_VERSION};
+use landfall_protocol::{ActionDto, AudioChunk, ButtonDto, Envelope, Event, FrameMeta, PROTOCOL_VERSION};
 
 #[test]
 fn envelope_round_trips() {
     let env = Envelope {
         v: PROTOCOL_VERSION,
         seq: 7,
-        event: Event::Action(ActionDto::Click { x: 3, y: 4, button: "left".into(), count: 1 }),
+        event: Event::Action(ActionDto::Click { x: 3, y: 4, button: ButtonDto::Left, count: 1 }),
     };
     let json = serde_json::to_string(&env).unwrap();
     let back: Envelope = serde_json::from_str(&json).unwrap();
@@ -33,6 +33,17 @@ fn core_actions_convert_round_trip() {
         let parsed: ActionDto = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.to_core().unwrap(), action, "{json}");
     }
+}
+
+#[test]
+fn unknown_button_and_key_strings_are_rejected() {
+    let bad: Result<ActionDto, _> =
+        serde_json::from_str(r#"{"kind":"click","x":0,"y":0,"button":"laser","count":1}"#);
+    assert!(bad.is_err(), "an unknown button must not deserialize");
+    let bad = ActionDto::Key { key: "char:ab".into(), ctrl: false, alt: false, shift: false, meta: false };
+    assert!(bad.to_core().is_err());
+    let bad = ActionDto::Key { key: "wat".into(), ctrl: false, alt: false, shift: false, meta: false };
+    assert!(bad.to_core().is_err());
 }
 
 #[test]

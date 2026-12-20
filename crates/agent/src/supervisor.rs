@@ -106,6 +106,11 @@ impl Supervisor {
         self.mode
     }
 
+    /// Remaining pre-approved batches (one per batch, not per action).
+    pub fn approvals_left(&self) -> u32 {
+        self.approvals_left
+    }
+
     /// The request id currently waiting for an answer, if any.
     pub fn pending(&self) -> Option<u64> {
         self.pending.as_ref().map(|p| p.request_id)

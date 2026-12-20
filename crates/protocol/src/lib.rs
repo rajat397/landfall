@@ -70,6 +70,38 @@ pub struct AudioChunk {
     pub len: u32,
 }
 
+/// Wire mirror of [`skydive_core::action::Button`].
+///
+/// A closed enum on purpose: an unknown button string fails at deserialization
+/// instead of surviving until the action runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ButtonDto {
+    Left,
+    Middle,
+    Right,
+}
+
+impl From<Button> for ButtonDto {
+    fn from(button: Button) -> Self {
+        match button {
+            Button::Left => ButtonDto::Left,
+            Button::Middle => ButtonDto::Middle,
+            Button::Right => ButtonDto::Right,
+        }
+    }
+}
+
+impl From<ButtonDto> for Button {
+    fn from(button: ButtonDto) -> Self {
+        match button {
+            ButtonDto::Left => Button::Left,
+            ButtonDto::Middle => Button::Middle,
+            ButtonDto::Right => Button::Right,
+        }
+    }
+}
+
 /// Wire mirror of [`Action`].
 ///
 /// The core stays serde-free on purpose; this crate owns the encoding, and
@@ -78,7 +110,7 @@ pub struct AudioChunk {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ActionDto {
     Move { x: u32, y: u32 },
-    Click { x: u32, y: u32, button: String, count: u8 },
+    Click { x: u32, y: u32, button: ButtonDto, count: u8 },
     Scroll { x: u32, y: u32, dx: i32, dy: i32 },
     Type { text: String },
     Key { key: String, ctrl: bool, alt: bool, shift: bool, meta: bool },
@@ -93,7 +125,7 @@ impl From<&Action> for ActionDto {
             Action::Click { x, y, button, count } => ActionDto::Click {
                 x,
                 y,
-                button: encode_button(button).to_string(),
+                button: ButtonDto::from(button),
                 count,
             },
             Action::Scroll { x, y, dx, dy } => ActionDto::Scroll { x, y, dx, dy },
@@ -120,7 +152,7 @@ impl ActionDto {
             ActionDto::Click { x, y, button, count } => Action::Click {
                 x,
                 y,
-                button: decode_button(&button)?,
+                button: button.into(),
                 count,
             },
             ActionDto::Scroll { x, y, dx, dy } => Action::Scroll { x, y, dx, dy },
@@ -132,23 +164,6 @@ impl ActionDto {
             ActionDto::Wait { ms } => Action::Wait { ms },
             ActionDto::OpenApp { name } => Action::OpenApp { name },
         })
-    }
-}
-
-fn encode_button(b: Button) -> &'static str {
-    match b {
-        Button::Left => "left",
-        Button::Middle => "middle",
-        Button::Right => "right",
-    }
-}
-
-fn decode_button(s: &str) -> Result<Button, String> {
-    match s {
-        "left" => Ok(Button::Left),
-        "middle" => Ok(Button::Middle),
-        "right" => Ok(Button::Right),
-        other => Err(format!("unknown button {other:?}")),
     }
 }
 

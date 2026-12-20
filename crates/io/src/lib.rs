@@ -11,6 +11,9 @@ use std::collections::VecDeque;
 
 /// One captured screen frame. `bytes` is encoded in the format the capture
 /// backend negotiated (e.g. JPEG or raw BGRA); the caller decodes it.
+///
+/// This is the in-process transport type. `landfall-protocol` has the JSON wire
+/// mirror (`FrameMeta`), which carries metadata only.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub seq: u64,

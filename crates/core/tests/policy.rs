@@ -109,6 +109,21 @@ fn irreversible_asks_without_budget_and_allows_with_it() {
 }
 
 #[test]
+fn extra_modifiers_do_not_evade_an_irreversible_chord() {
+    let action = Action::Key {
+        key: Key::Delete,
+        modifiers: Modifiers { shift: true, ctrl: true, ..Modifiers::default() },
+    };
+    assert_eq!(classify(&action, &Policy::default()), Risk::Irreversible);
+}
+
+#[test]
+fn character_keys_are_mutating() {
+    let action = Action::Key { key: Key::Char('a'), modifiers: Modifiers::default() };
+    assert_eq!(classify(&action, &Policy::default()), Risk::Mutating);
+}
+
+#[test]
 fn decide_is_total_and_never_panics() {
     // Exhaustive over the sample set under every combination of policy modes
     // and session flags. A panic fails the test.

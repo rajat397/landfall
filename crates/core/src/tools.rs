@@ -61,8 +61,9 @@ pub fn batch_verdicts(actions: &[Action], state: &SessionState, policy: &Policy)
 
 /// True only if the batch is non-empty and every action is allowed now.
 ///
-/// An empty batch is not "allowed": it is a malformed request. The caller is
-/// responsible for consuming approval budget after acting.
+/// An empty batch is not "allowed": it is a malformed request. Approval is per
+/// batch, not per action - one pre-approved budget covers every action in it -
+/// and the caller consumes that budget once after acting.
 pub fn batch_is_allowed(actions: &[Action], state: &SessionState, policy: &Policy) -> bool {
     !actions.is_empty()
         && batch_verdicts(actions, state, policy).iter().all(|v| *v == Verdict::Allowed)
