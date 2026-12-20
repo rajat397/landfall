@@ -168,14 +168,26 @@ impl X11 {
         .iter()
         .filter_map(|(on, code)| if *on { *code } else { None })
         .collect();
+        let mut pressed: Vec<u8> = Vec::new();
         for code in &held {
-            self.key(*code, true)?;
+            if let Err(err) = self.key(*code, true) {
+                // Never leave a modifier held because a later one failed.
+                for code in pressed.iter().rev() {
+                    let _ = self.key(*code, false);
+                }
+                return Err(err);
+            }
+            pressed.push(*code);
         }
         let result = body(self);
-        for code in held.iter().rev() {
-            self.key(*code, false)?;
+        let mut release: IoResult<()> = Ok(());
+        for code in pressed.iter().rev() {
+            if let Err(err) = self.key(*code, false) {
+                release = release.and(Err(err));
+            }
         }
-        result
+        // Prefer the body's error: it explains why the keys were held.
+        result.and(release)
     }
 }
 

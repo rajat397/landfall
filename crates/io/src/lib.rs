@@ -90,20 +90,28 @@ pub trait AudioIn {
 
 // --- Fakes: deterministic, no OS access, used by the supervisor's tests. ---
 
-/// Replays a fixed list of frames.
+/// Replays a fixed list of frames, or fails every call with a fixed error.
 #[derive(Clone, Debug, Default)]
 pub struct FakeCapture {
     frames: VecDeque<Frame>,
+    fail: Option<IoError>,
 }
 
 impl FakeCapture {
     pub fn new(frames: Vec<Frame>) -> Self {
-        Self { frames: frames.into() }
+        Self { frames: frames.into(), fail: None }
+    }
+
+    pub fn failing(error: IoError) -> Self {
+        Self { frames: VecDeque::new(), fail: Some(error) }
     }
 }
 
 impl Capture for FakeCapture {
     fn next_frame(&mut self) -> IoResult<Option<Frame>> {
+        if let Some(error) = &self.fail {
+            return Err(error.clone());
+        }
         Ok(self.frames.pop_front())
     }
 }

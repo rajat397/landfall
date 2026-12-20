@@ -3,21 +3,22 @@
 use landfall_agent::mcp::{FakeApprover, McpServer};
 use landfall_agent::supervisor::{Decision, Supervisor};
 use landfall_core::policy::Policy;
-use landfall_io::{FakeCapture, FakeInjector, Frame};
+use landfall_io::{FakeCapture, FakeInjector, Frame, IoError};
 use serde_json::{json, Value};
 
-fn server_with(approver: FakeApprover) -> McpServer {
+fn server_with_capture(capture: FakeCapture, approver: FakeApprover) -> McpServer {
     McpServer::new(
         Supervisor::new(Policy::default()),
-        Box::new(FakeCapture::new(vec![Frame {
-            seq: 1,
-            width: 2,
-            height: 2,
-            bytes: vec![0; 16],
-            ts_ms: 10,
-        }])),
+        Box::new(capture),
         Box::new(FakeInjector::default()),
         Box::new(approver),
+    )
+}
+
+fn server_with(approver: FakeApprover) -> McpServer {
+    server_with_capture(
+        FakeCapture::new(vec![Frame { seq: 1, width: 2, height: 2, bytes: vec![0; 16], ts_ms: 10 }]),
+        approver,
     )
 }
 
@@ -134,6 +135,23 @@ fn observe_returns_frame_metadata() {
     let r = call(&mut s, 10, "desktop_observe", json!({}));
     assert_eq!(r["result"]["structuredContent"]["seq"], 1);
     assert_eq!(r["result"]["structuredContent"]["bytes_len"], 16);
+}
+
+#[test]
+fn observe_capture_error_is_flagged() {
+    let mut s = server_with_capture(FakeCapture::failing(IoError::Unavailable), FakeApprover::new(None));
+    let r = call(&mut s, 30, "desktop_observe", json!({}));
+    assert_eq!(r["result"]["isError"], true);
+    assert!(r["result"]["structuredContent"]["error"].is_string());
+}
+
+#[test]
+fn observe_encode_error_is_flagged() {
+    // A 2x2 frame with one pixel of data cannot be encoded.
+    let bad = Frame { seq: 1, width: 2, height: 2, bytes: vec![0; 4], ts_ms: 0 };
+    let mut s = server_with_capture(FakeCapture::new(vec![bad]), FakeApprover::new(None));
+    let r = call(&mut s, 31, "desktop_observe", json!({}));
+    assert_eq!(r["result"]["isError"], true);
 }
 
 #[test]

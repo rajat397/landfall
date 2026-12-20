@@ -174,6 +174,10 @@ impl McpServer {
                 }
                 match self.capture.next_frame() {
                 Ok(Some(frame)) => {
+                    let png = match encode_png(&frame) {
+                        Some(png) => png,
+                        None => return Ok(tool_error("could not encode the frame as PNG")),
+                    };
                     let meta = json!({
                         "seq": frame.seq,
                         "width": frame.width,
@@ -184,8 +188,7 @@ impl McpServer {
                     // The model needs the picture, not only its size.
                     let image = json!({
                         "type": "image",
-                        "data": base64::engine::general_purpose::STANDARD
-                            .encode(encode_png(&frame).unwrap_or_default()),
+                        "data": base64::engine::general_purpose::STANDARD.encode(png),
                         "mimeType": "image/png",
                     });
                     return Ok(json!({
@@ -198,7 +201,7 @@ impl McpServer {
                     }));
                 }
                 Ok(None) => json!({"frame": null}),
-                Err(err) => json!({"error": format!("{err:?}")}),
+                Err(err) => return Ok(tool_error(&format!("capture failed: {err}"))),
                 }
             }
             other => return Err((-32601, format!("unknown tool: {other}"))),
@@ -252,9 +255,23 @@ impl McpServer {
     }
 }
 
+/// A tool result that reports failure honestly (`isError: true`).
+fn tool_error(message: &str) -> Value {
+    json!({
+        "content": [{"type": "text", "text": message}],
+        "structuredContent": {"error": message},
+        "isError": true,
+    })
+}
+
 /// Encode a captured frame as PNG. Frames are RGBA, four bytes per pixel.
 fn encode_png(frame: &Frame) -> Option<Vec<u8>> {
     use image::ImageEncoder as _;
+    // The encoder panics on a mismatched buffer, so validate first.
+    let expected = (frame.width as usize).checked_mul(frame.height as usize)?.checked_mul(4)?;
+    if frame.bytes.len() != expected {
+        return None;
+    }
     let mut out = Vec::new();
     image::codecs::png::PngEncoder::new(&mut out)
         .write_image(&frame.bytes, frame.width, frame.height, image::ExtendedColorType::Rgba8)
@@ -333,16 +350,8 @@ fn tool_definitions() -> Value {
                         }),
                     ),
                     ToolName::Approve => (
-                        "Approve or deny a pending action request by id.",
-                        json!({
-                            "type": "object",
-                            "properties": {
-                                "request_id": {"type": "integer", "minimum": 0},
-                                "decision": {"type": "string", "enum": ["approve", "deny"]}
-                            },
-                            "required": ["request_id", "decision"],
-                            "additionalProperties": false
-                        }),
+                        "Report the pending approval request. Approvals are made by the user on the terminal, never over MCP.",
+                        empty_schema(),
                     ),
                     ToolName::Session => (
                         "Start, pause, resume, stop or panic the desktop session.",

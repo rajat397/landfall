@@ -91,7 +91,12 @@ impl Capture for WaylandCapture {
         let sample = self
             .samples
             .recv_timeout(std::time::Duration::from_secs(10))
-            .map_err(|_| IoError::Other("capture timed out".to_string()))?;
+            .map_err(|err| match err {
+                std::sync::mpsc::RecvTimeoutError::Timeout => {
+                    IoError::Other("capture timed out".to_string())
+                }
+                std::sync::mpsc::RecvTimeoutError::Disconnected => IoError::Closed,
+            })?;
         self.seq += 1;
         Ok(Some(Frame {
             seq: self.seq,
