@@ -141,7 +141,16 @@ impl McpServer {
                 let results = self.run_effects(effects);
                 json!({"mode": mode_str(self.supervisor.mode()), "results": results})
             }
-            "desktop_observe" => match self.capture.next_frame() {
+            "desktop_observe" => {
+                // A paused or stopped session must not keep watching the screen.
+                if matches!(self.supervisor.mode(), Mode::Paused | Mode::Stopped) {
+                    return Ok(json!({
+                        "content": [{"type": "text", "text": "capture refused: session is not active"}],
+                        "structuredContent": {"error": "session is not active"},
+                        "isError": true,
+                    }));
+                }
+                match self.capture.next_frame() {
                 Ok(Some(frame)) => {
                     let meta = json!({
                         "seq": frame.seq,
@@ -168,7 +177,8 @@ impl McpServer {
                 }
                 Ok(None) => json!({"frame": null}),
                 Err(err) => json!({"error": format!("{err:?}")}),
-            },
+                }
+            }
             other => return Err((-32601, format!("unknown tool: {other}"))),
         };
         Ok(json!({
@@ -250,6 +260,7 @@ fn notice_str(notice: &Notice) -> &'static str {
         Notice::ApprovalDenied => "approval_denied",
         Notice::ApprovalTimedOut => "approval_timed_out",
         Notice::ApprovalCancelled => "approval_cancelled",
+        Notice::ApprovalPending => "approval_pending",
     }
 }
 

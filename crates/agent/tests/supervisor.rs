@@ -146,6 +146,17 @@ fn panic_halts_and_clears() {
 }
 
 #[test]
+fn a_second_proposal_does_not_overwrite_a_pending_approval() {
+    let mut s = running();
+    s.handle(Event::Proposal(vec![click()]));
+    assert_eq!(
+        s.handle(Event::Proposal(vec![Action::Type { text: "x".into() }])),
+        vec![Effect::Notice(Notice::ApprovalPending)]
+    );
+    assert_eq!(s.pending(), Some(0), "the original request is still the one pending");
+}
+
+#[test]
 fn empty_proposal_is_rejected() {
     let mut s = running();
     assert_eq!(s.handle(Event::Proposal(vec![])), vec![Effect::Notice(Notice::ProposalEmpty)]);

@@ -102,6 +102,15 @@ fn observe_returns_frame_metadata() {
 }
 
 #[test]
+fn observe_is_refused_after_pause() {
+    let mut s = server();
+    call(&mut s, 21, "desktop_session", json!({"command": "start"}));
+    call(&mut s, 22, "desktop_session", json!({"command": "pause"}));
+    let r = call(&mut s, 23, "desktop_observe", json!({}));
+    assert_eq!(r["result"]["isError"], true);
+}
+
+#[test]
 fn unknown_method_is_an_error() {
     let mut s = server();
     let r = request(&mut s, 11, "does/not/exist", json!({}));

@@ -69,13 +69,15 @@
     },
     {
       "id": "observe-respects-pause",
-      "status": "pending",
-      "note": "desktop_observe bypasses the supervisor, so capture continues after pause/panic"
+      "status": "done",
+      "check": "cargo test -p landfall-agent --test mcp observe_is_refused_after_pause",
+      "expect": "test result: ok"
     },
     {
       "id": "pending-proposal-overwrite",
-      "status": "pending",
-      "note": "a new proposal silently replaces a pending approval, dropping the earlier batch"
+      "status": "done",
+      "check": "cargo test -p landfall-agent --test supervisor a_second_proposal_does_not_overwrite_a_pending_approval",
+      "expect": "test result: ok"
     }
   ]
 }

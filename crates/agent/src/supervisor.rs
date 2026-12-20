@@ -73,6 +73,7 @@ pub enum Notice {
     ApprovalDenied,
     ApprovalTimedOut,
     ApprovalCancelled,
+    ApprovalPending,
 }
 
 #[derive(Clone, Debug)]
@@ -163,6 +164,10 @@ impl Supervisor {
             return vec![Effect::Notice(Notice::Blocked)];
         }
         if verdicts.iter().any(|v| *v == Verdict::NeedsApproval) {
+            // Never replace a request the user may already be looking at.
+            if self.pending.is_some() {
+                return vec![Effect::Notice(Notice::ApprovalPending)];
+            }
             let request_id = self.next_request;
             self.next_request += 1;
             self.pending = Some(Pending { request_id, actions: actions.clone() });
