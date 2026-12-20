@@ -30,14 +30,15 @@
     },
     {
       "id": "x11-capture",
-      "status": "pending",
-      "note": "works, but black under a Wayland session; no automated check yet",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "PATH=$HOME/.cargo/bin:$PATH DISPLAY=:0 cargo test -p landfall-platform --test x11_live -- --ignored",
+      "expect": "test result: ok"
     },
     {
       "id": "uinput-typing",
       "status": "pending",
-      "note": "confirmed by the user in gedit; no automated desktop check yet",
+      "note": "device creation is now covered by an ignored live test (sg input ... --ignored); typing itself was confirmed by the user in gedit, not automated",
       "required": true
     },
     {
