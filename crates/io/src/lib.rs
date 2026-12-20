@@ -75,6 +75,17 @@ pub type IoResult<T> = Result<T, IoError>;
 pub trait Capture {
     /// The next frame, or `None` if the stream ended.
     fn next_frame(&mut self) -> IoResult<Option<Frame>>;
+
+    /// Like [`Capture::next_frame`], but gives up (with an error) once `cancel`
+    /// is raised. Backends that can wait should override this; the default
+    /// keeps backends that cannot interrupt correct, just not preemptible.
+    fn next_frame_cancellable(
+        &mut self,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> IoResult<Option<Frame>> {
+        let _ = cancel;
+        self.next_frame()
+    }
 }
 
 pub trait Injector {

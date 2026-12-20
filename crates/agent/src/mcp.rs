@@ -172,7 +172,7 @@ impl McpServer {
         let _ = self.run_effects(started);
         let mut context = PlanContext { goal: goal.to_string(), ..PlanContext::default() };
         for _ in 0..max_steps {
-            let frame = match self.capture.next_frame() {
+            let frame = match self.capture.next_frame_cancellable(&self.preempt) {
                 Ok(Some(frame)) => frame,
                 Ok(None) => return Err("capture ended".to_string()),
                 Err(err) => return Err(format!("capture failed: {err}")),
@@ -258,7 +258,7 @@ impl McpServer {
                         "isError": true,
                     }));
                 }
-                match self.capture.next_frame() {
+                match self.capture.next_frame_cancellable(&self.preempt) {
                 Ok(Some(frame)) => {
                     let png = match encode_png(&frame) {
                         Some(png) => png,
@@ -543,5 +543,39 @@ mod tests {
         ));
         assert!(!is_control(r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#));
         assert!(!is_control("not json"));
+    }
+
+    #[test]
+    fn capture_receives_the_preempt_flag() {
+        use super::*;
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::Arc;
+
+        struct CancelAware(Arc<AtomicBool>);
+        impl Capture for CancelAware {
+            fn next_frame(&mut self) -> landfall_io::IoResult<Option<landfall_io::Frame>> {
+                Ok(None)
+            }
+            fn next_frame_cancellable(
+                &mut self,
+                cancel: &AtomicBool,
+            ) -> landfall_io::IoResult<Option<landfall_io::Frame>> {
+                self.0.store(cancel.load(Ordering::SeqCst), Ordering::SeqCst);
+                Ok(None)
+            }
+        }
+
+        let seen = Arc::new(AtomicBool::new(false));
+        let mut server = McpServer::new(
+            Supervisor::new(landfall_core::policy::Policy::default()),
+            Box::new(CancelAware(Arc::clone(&seen))),
+            Box::new(landfall_io::FakeInjector::default()),
+            Box::new(FakeApprover::new(None)),
+        );
+        server.preempt.store(true, Ordering::SeqCst);
+        let _ = server.handle_line(
+            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"desktop_observe","arguments":{}}}"#,
+        );
+        assert!(seen.load(Ordering::SeqCst), "capture must receive the preempt flag");
     }
 }

@@ -86,6 +86,19 @@ impl WaylandCapture {
     }
 }
 
+impl WaylandCapture {
+    fn frame(&mut self, sample: Sample) -> Frame {
+        self.seq += 1;
+        Frame {
+            seq: self.seq,
+            width: sample.width,
+            height: sample.height,
+            bytes: sample.bytes,
+            ts_ms: now_ms(),
+        }
+    }
+}
+
 impl Capture for WaylandCapture {
     fn next_frame(&mut self) -> IoResult<Option<Frame>> {
         let sample = self
@@ -97,14 +110,29 @@ impl Capture for WaylandCapture {
                 }
                 std::sync::mpsc::RecvTimeoutError::Disconnected => IoError::Closed,
             })?;
-        self.seq += 1;
-        Ok(Some(Frame {
-            seq: self.seq,
-            width: sample.width,
-            height: sample.height,
-            bytes: sample.bytes,
-            ts_ms: now_ms(),
-        }))
+        Ok(Some(self.frame(sample)))
+    }
+
+    /// Waits in short slices so a pause/panic is noticed promptly.
+    fn next_frame_cancellable(
+        &mut self,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> IoResult<Option<Frame>> {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        loop {
+            if cancel.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(IoError::Other("capture cancelled".to_string()));
+            }
+            match self.samples.recv_timeout(std::time::Duration::from_millis(100)) {
+                Ok(sample) => return Ok(Some(self.frame(sample))),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+                    if std::time::Instant::now() < deadline => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
+                    return Err(IoError::Other("capture timed out".to_string()))
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return Err(IoError::Closed),
+            }
+        }
     }
 }
 

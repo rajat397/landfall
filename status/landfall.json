@@ -73,9 +73,10 @@
     },
     {
       "id": "control-preemption",
-      "status": "pending",
-      "note": "reader thread raises a flag on pause/panic/stop; action batches and Wait are interrupted (is_control unit-tested). A blocking capture can still delay preemption up to its timeout, so this stays pending.",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent capture_receives_the_preempt_flag",
+      "expect": "test result: ok"
     },
     {
       "id": "observe-respects-pause",
