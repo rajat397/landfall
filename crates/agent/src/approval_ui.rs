@@ -26,12 +26,21 @@ pub enum UiInput {
 pub struct ApprovalUi {
     request_id: u64,
     actions: Vec<Action>,
+    window: Option<String>,
+    intent: Option<String>,
     decided: Option<Decision>,
 }
 
 impl ApprovalUi {
     pub fn new(request_id: u64, actions: Vec<Action>) -> Self {
-        Self { request_id, actions, decided: None }
+        Self { request_id, actions, window: None, intent: None, decided: None }
+    }
+
+    /// What the user needs to judge the request: where it happens and why.
+    pub fn with_context(mut self, window: Option<&str>, intent: Option<&str>) -> Self {
+        self.window = window.map(str::to_string);
+        self.intent = intent.map(str::to_string);
+        self
     }
 
     pub fn request_id(&self) -> u64 {
@@ -50,8 +59,8 @@ impl ApprovalUi {
     pub fn card(&self, policy: &Policy) -> String {
         let request = ApprovalRequest {
             request_id: self.request_id,
-            window: None,
-            intent: None,
+            window: self.window.as_deref(),
+            intent: self.intent.as_deref(),
             actions: &self.actions,
         };
         render(&request, policy)
@@ -99,6 +108,15 @@ mod tests {
         assert_eq!(ui.handle(UiInput::Edit(vec![Action::Wait { ms: 1 }])), None);
         assert_eq!(ui.actions(), &[Action::Wait { ms: 1 }]);
         assert_eq!(ui.handle(UiInput::Approve), Some(Decision::Approve));
+    }
+
+    #[test]
+    fn context_is_shown_when_provided() {
+        let ui = ApprovalUi::new(5, vec![click()])
+            .with_context(Some("Firefox"), Some("send the signup form"));
+        let card = ui.card(&Policy::default());
+        assert!(card.contains("Window: Firefox"));
+        assert!(card.contains("Intent: send the signup form"));
     }
 
     #[test]

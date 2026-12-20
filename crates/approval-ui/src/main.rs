@@ -23,7 +23,10 @@ const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
 
 fn main() -> eframe::Result<()> {
     // A real caller would pass the request in; this demonstrates the surface.
-    let actions = vec![Action::Click { x: 100, y: 200, button: Button::Left, count: 1 }];
+    let actions = vec![
+        Action::Click { x: 100, y: 200, button: Button::Left, count: 1 },
+        Action::Type { text: "hunter2".to_string() },
+    ];
     let decision: Arc<Mutex<Option<Decision>>> = Arc::new(Mutex::new(None));
     let shared = Arc::clone(&decision);
 
@@ -31,8 +34,10 @@ fn main() -> eframe::Result<()> {
         "Landfall - approval needed",
         eframe::NativeOptions::default(),
         Box::new(move |_cc| {
+            let model = ApprovalUi::new(0, actions)
+                .with_context(Some("Firefox"), Some("fill in and submit the signup form"));
             Ok(Box::new(App {
-                model: ApprovalUi::new(0, actions),
+                model,
                 decision: shared,
                 opened: Instant::now(),
             }))
@@ -70,18 +75,30 @@ impl eframe::App for App {
         ctx.request_repaint_after(Duration::from_millis(250));
 
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.heading("Approval needed");
-            ui.add_space(4.0);
-            ui.monospace(self.model.card(&Policy::default()));
-            ui.add_space(8.0);
+            ui.heading("Landfall needs your approval");
+            ui.label("A desktop action is waiting. Nothing has happened yet.");
+            ui.add_space(6.0);
+            egui::ScrollArea::vertical().max_height(240.0).show(ui, |ui| {
+                ui.monospace(self.model.card(&Policy::default()));
+            });
+            ui.add_space(10.0);
             ui.horizontal(|ui| {
-                if ui.button("Approve").clicked() {
+                if ui.button("Approve  (Y)").clicked() {
                     self.decide(UiInput::Approve, ctx);
                 }
-                if ui.button("Deny").clicked() {
+                if ui.button("Deny  (N)").clicked() {
                     self.decide(UiInput::Deny, ctx);
                 }
             });
+            if self.model.actions().len() > 1 {
+                ui.small(format!("{} actions in this batch", self.model.actions().len()));
+            }
         });
+        if ctx.input(|i| i.key_pressed(egui::Key::Y)) {
+            self.decide(UiInput::Approve, ctx);
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::N)) {
+            self.decide(UiInput::Deny, ctx);
+        }
     }
 }
