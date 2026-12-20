@@ -38,9 +38,10 @@
     },
     {
       "id": "uinput-typing",
-      "status": "pending",
-      "note": "device creation is now covered by an ignored live test (sg input ... --ignored); typing itself was confirmed by the user in gedit, not automated",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "sg input -c \"PATH=$HOME/.cargo/bin:$PATH cargo test -p landfall-platform --test uinput_typing_live -- --ignored\"",
+      "expect": "test result: ok"
     },
     {
       "id": "observe-delivers-pixels",
