@@ -246,6 +246,94 @@ impl<T: Transport> std::fmt::Debug for Gemini<T> {
     }
 }
 
+/// OpenAI's Responses API adapter (`/responses`), used by the Muse models.
+pub struct OpenAiResponses<T: Transport> {
+    transport: T,
+    base_url: String,
+    model: String,
+    api_key: String,
+}
+
+impl<T: Transport> OpenAiResponses<T> {
+    pub fn new(
+        transport: T,
+        base_url: impl Into<String>,
+        model: impl Into<String>,
+        api_key: impl Into<String>,
+    ) -> Self {
+        Self { transport, base_url: base_url.into(), model: model.into(), api_key: api_key.into() }
+    }
+
+    fn endpoint(&self) -> String {
+        format!("{}/responses", self.base_url.trim_end_matches('/'))
+    }
+
+    pub fn request_body(&self, context: &PlanContext) -> String {
+        let mut content = vec![json!({"type": "input_text", "text": user_text(context)})];
+        if let Some(image) = &context.image {
+            content.push(json!({
+                "type": "input_image",
+                "image_url": format!("data:image/jpeg;base64,{image}"),
+            }));
+        }
+        json!({
+            "model": self.model,
+            "temperature": 0,
+            "input": [
+                {"role": "system", "content": SYSTEM},
+                {"role": "user", "content": content},
+            ],
+        })
+        .to_string()
+    }
+
+    pub fn parse_response(&self, body: &str) -> Result<PlanStep, String> {
+        let response: Value =
+            serde_json::from_str(body).map_err(|e| format!("response is not JSON: {e}"))?;
+        let output = response["output"]
+            .as_array()
+            .ok_or_else(|| "response has no output".to_string())?;
+        let mut text = String::new();
+        for item in output {
+            if let Some(parts) = item["content"].as_array() {
+                for part in parts {
+                    if part["type"] == "output_text" {
+                        if let Some(chunk) = part["text"].as_str() {
+                            text.push_str(chunk);
+                        }
+                    }
+                }
+            }
+        }
+        if text.is_empty() {
+            return Err("response has no output text".to_string());
+        }
+        parse_step_text(&text)
+    }
+}
+
+impl<T: Transport> Planner for OpenAiResponses<T> {
+    fn next(&mut self, context: &PlanContext) -> Result<PlanStep, String> {
+        let body = self.request_body(context);
+        let headers = vec![
+            ("Authorization".to_string(), format!("Bearer {}", self.api_key)),
+            ("Content-Type".to_string(), "application/json".to_string()),
+        ];
+        let response = self.transport.post_json(&self.endpoint(), &headers, &body)?;
+        self.parse_response(&response)
+    }
+}
+
+impl<T: Transport> std::fmt::Debug for OpenAiResponses<T> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OpenAiResponses")
+            .field("base_url", &self.base_url)
+            .field("model", &self.model)
+            .field("api_key", &"<redacted>")
+            .finish()
+    }
+}
+
 // The key must never leak into logs.
 impl<T: Transport> std::fmt::Debug for OpenAiCompatible<T> {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -435,6 +523,61 @@ mod tests {
     fn gemini_debug_redacts_the_key() {
         let text = format!("{:?}", gemini(""));
         assert!(!text.contains("g-key"));
+        assert!(text.contains("<redacted>"));
+    }
+
+    fn responses(response: &str) -> OpenAiResponses<FakeTransport> {
+        OpenAiResponses::new(
+            FakeTransport { response: response.to_string(), seen: Vec::new() },
+            "https://r.test/v1",
+            "muse-test",
+            "r-key",
+        )
+    }
+
+    #[test]
+    fn responses_request_uses_input_parts() {
+        let body = responses("").request_body(&PlanContext {
+            goal: "look".into(),
+            image: Some("QUJD".into()),
+            ..PlanContext::default()
+        });
+        let value: Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(value["input"][1]["content"][1]["type"], "input_image");
+        assert_eq!(
+            value["input"][1]["content"][1]["image_url"],
+            "data:image/jpeg;base64,QUJD"
+        );
+        assert!(!body.contains("r-key"));
+    }
+
+    #[test]
+    fn responses_output_text_is_parsed() {
+        let p = responses("");
+        let good = json!({"output":[{"type":"message","content":[{"type":"output_text","text":"{\"step\":\"done\",\"text\":\"ok\"}"}]}]}).to_string();
+        assert_eq!(p.parse_response(&good).unwrap(), PlanStep::Done("ok".into()));
+        assert!(p.parse_response("{}").is_err());
+        let empty = json!({"output":[{"content":[]}]}).to_string();
+        assert!(p.parse_response(&empty).is_err());
+    }
+
+    #[test]
+    fn responses_next_targets_the_responses_endpoint() {
+        let answer = json!({"output":[{"content":[{"type":"output_text","text":"{\"step\":\"ask\",\"text\":\"q\"}"}]}]}).to_string();
+        let mut p = responses(&answer);
+        assert_eq!(
+            p.next(&PlanContext { goal: "x".into(), ..PlanContext::default() }).unwrap(),
+            PlanStep::Ask("q".into())
+        );
+        let (url, headers, _) = &p.transport.seen[0];
+        assert_eq!(url, "https://r.test/v1/responses");
+        assert!(headers.iter().any(|(k, v)| k == "Authorization" && v == "Bearer r-key"));
+    }
+
+    #[test]
+    fn responses_debug_redacts_the_key() {
+        let text = format!("{:?}", responses(""));
+        assert!(!text.contains("r-key"));
         assert!(text.contains("<redacted>"));
     }
 }
