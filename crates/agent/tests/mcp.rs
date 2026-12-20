@@ -249,6 +249,20 @@ fn run_plan_reports_an_ask() {
 }
 
 #[test]
+fn audit_records_actions_and_verifies() {
+    let path = std::env::temp_dir().join(format!("landfall-audit-{}.jsonl", std::process::id()));
+    let file = std::fs::File::create(&path).unwrap();
+    let mut s = server().with_audit(Box::new(file));
+    call(&mut s, 40, "desktop_session", json!({"command": "start"}));
+    call(&mut s, 41, "desktop_act", click_action());
+    drop(s);
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("\"verdict\":\"injected\""), "{text}");
+    assert!(landfall_agent::audit::verify(text.as_bytes()).unwrap() >= 1);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
 fn notifications_get_no_response() {
     let mut s = server();
     let line = json!({"jsonrpc": "2.0", "method": "notifications/initialized"}).to_string();

@@ -6,6 +6,7 @@
 //! the safety gate applies even to actions proposed from inside model-written
 //! code (Code Mode callers).
 
+use crate::audit::AuditLog;
 use crate::planner::{PlanContext, PlanStep, Planner};
 use crate::supervisor::{Command, Decision, Effect, Event, Mode, Notice, Supervisor};
 use landfall_core::action::Action;
@@ -57,6 +58,8 @@ pub struct McpServer {
     /// Raised by the reader thread when the user asks to pause or panic, so a
     /// running batch can be interrupted instead of waiting for it to finish.
     preempt: Arc<AtomicBool>,
+    /// Optional hash-chained record of what ran and how it was decided.
+    audit: Option<AuditLog<Box<dyn Write + Send>>>,
 }
 
 impl McpServer {
@@ -66,7 +69,26 @@ impl McpServer {
         injector: Box<dyn Injector>,
         approver: Box<dyn Approver>,
     ) -> Self {
-        Self { supervisor, capture, injector, approver, preempt: Arc::new(AtomicBool::new(false)) }
+        Self {
+            supervisor,
+            capture,
+            injector,
+            approver,
+            preempt: Arc::new(AtomicBool::new(false)),
+            audit: None,
+        }
+    }
+
+    /// Record actions and verdicts to `writer` as a hash-chained log.
+    pub fn with_audit(mut self, writer: Box<dyn Write + Send>) -> Self {
+        self.audit = Some(AuditLog::new(writer));
+        self
+    }
+
+    fn record(&mut self, tool: &str, detail: &str, verdict: &str) {
+        if let Some(audit) = &mut self.audit {
+            let _ = audit.record(now_ms(), tool, detail, verdict);
+        }
     }
 
     /// Handle one JSON-RPC line. Returns a response line, or `None` for
@@ -306,8 +328,12 @@ impl McpServer {
                     }
                     let encoded = encode_action(&action);
                     match self.injector.apply(&action) {
-                        Ok(()) => out.push(json!({"injected": encoded})),
+                        Ok(()) => {
+                            self.record("act", &format!("{action:?}"), "injected");
+                            out.push(json!({"injected": encoded}));
+                        }
                         Err(err) => {
+                            self.record("act", &format!("{action:?}"), "failed");
                             out.push(json!({"error": format!("{err:?}")}));
                             break;
                         }
@@ -315,6 +341,12 @@ impl McpServer {
                 }
                 Effect::AskApproval { request_id, actions } => {
                     let decision = self.approver.ask(request_id, &actions);
+                    let verdict = match decision {
+                        Some(Decision::Approve) => "approved",
+                        Some(Decision::Deny) => "denied",
+                        None => "no_channel",
+                    };
+                    self.record("approve", &format!("request {request_id}"), verdict);
                     let follow = match decision {
                         Some(decision) => {
                             self.supervisor.handle(Event::Approval { request_id, decision })
@@ -402,6 +434,13 @@ fn is_control(line: &str) -> bool {
             .and_then(Value::as_str),
         Some("pause") | Some("panic") | Some("stop")
     )
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 fn mode_str(mode: Mode) -> &'static str {

@@ -1,6 +1,7 @@
 //! The Landfall session supervisor.
 
 pub mod approval;
+pub mod audit;
 pub mod mcp;
 pub mod planner;
 pub mod supervisor;
