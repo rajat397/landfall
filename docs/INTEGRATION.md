@@ -51,11 +51,17 @@ and the Landfall child process saw nothing (empty stderr). That is the
 boundary's deny-by-default behaviour working. Permitting the tools needs a
 signed mandate.
 
-Proposed mandate policy (needs the owner's approval):
+Mandate policy (approved):
 - `desktop.status`, `desktop.observe`: read, allowed.
-- `desktop.act`: side effect, always requires approval.
+- `desktop.act`: write at the AgentID layer (side-effect tools must route to an HTTP downstream, which ours do not); Landfall's own gate always requires human approval for it.
 - `desktop.session`: write, allowed (panic must stay reachable).
 - `desktop.approve`: not mapped at all - the approval channel is human-only.
+
+After compiling the mandate: `config check` reports `config ok: 4 tools, mode
+enforce`. Wrapped calls to `desktop_status` and `desktop_act` both reached the
+Landfall child, each with a signed receipt, and the act call was still stopped
+by Landfall's gate. So the layers are: AgentID decides what the agent may do,
+Landfall decides what this action may do now, and the human decides the rest.
 
 ## 3. Tool surface
 
