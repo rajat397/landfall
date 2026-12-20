@@ -28,6 +28,7 @@ fn main() -> ExitCode {
                 run_plan(&goal)
             }
         }
+        Some("listen") => run_listen(),
         Some("run") => {
             let goal = args[2..].join(" ");
             if goal.trim().is_empty() {
@@ -92,6 +93,32 @@ fn run_plan(goal: &str) -> Result<(), String> {
     let context = PlanContext { goal: goal.to_string(), ..PlanContext::default() };
     let step = planner.next(&context)?;
     println!("{step:?}");
+    Ok(())
+}
+
+/// Read the microphone briefly and print levels. Nothing is stored.
+fn run_listen() -> Result<(), String> {
+    use landfall_agent::audio::rms;
+    use landfall_io::AudioIn;
+    let mut mic =
+        landfall_platform::audio::CpalAudioIn::open().map_err(|e| format!("microphone: {e}"))?;
+    let mut count = 0;
+    for _ in 0..10 {
+        match mic.next_chunk() {
+            Ok(Some(chunk)) => {
+                println!(
+                    "chunk {}: {} samples at {} Hz, level {:.0}",
+                    chunk.seq,
+                    chunk.samples.len(),
+                    chunk.sample_rate,
+                    rms(&chunk.samples)
+                );
+                count += 1;
+            }
+            Ok(None) | Err(_) => break,
+        }
+    }
+    println!("captured {count} chunks (nothing stored)");
     Ok(())
 }
 
