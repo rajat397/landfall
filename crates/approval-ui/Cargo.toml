@@ -1,0 +1,17 @@
+[package]
+name = "landfall-approval-ui"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "The Landfall approval popup (X11-only egui window over the pure ApprovalUi model)."
+
+[[bin]]
+name = "landfall-approval"
+path = "src/main.rs"
+
+[dependencies]
+landfall-agent = { path = "../agent" }
+landfall-core = { path = "../core" }
+# X11 only on purpose: the Wayland backend of winit needs libxkbcommon-dev,
+# which this host does not have. The window renders through XWayland.
+eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11"] }
