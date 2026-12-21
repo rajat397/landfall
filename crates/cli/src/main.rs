@@ -31,6 +31,10 @@ fn main() -> ExitCode {
         Some("listen") => run_listen(),
         Some("overlay-demo") => run_overlay_demo(),
         Some("click-here") => run_click_here(),
+        Some("transcribe") => match args.get(2) {
+            Some(path) => run_transcribe(path),
+            None => Err("usage: landfall transcribe <file.wav>".to_string()),
+        },
         Some("voice") => run_voice(),
         Some("run") => {
             let goal = args[2..].join(" ");
@@ -232,6 +236,12 @@ fn run_voice() -> Result<(), String> {
 
     let wav = landfall_agent::voice::wav(&samples, rate, channels);
     let encoded = base64::engine::general_purpose::STANDARD.encode(wav);
+    println!("{}", transcribe_wav(&encoded)?);
+    Ok(())
+}
+
+/// Send base64 WAV to the configured model and return the transcript.
+fn transcribe_wav(encoded: &str) -> Result<String, String> {
     // Through opencode's server, the model, key and quota are opencode's own.
     if std::env::var("LANDFALL_API").as_deref() == Ok("opencode-server") {
         let base = std::env::var("LANDFALL_BASE_URL")
@@ -243,8 +253,7 @@ fn run_voice() -> Result<(), String> {
         ) {
             server = server.with_model(provider, model);
         }
-        println!("{}", server.transcribe(&encoded)?);
-        return Ok(());
+        return server.transcribe(encoded);
     }
     let provider = std::env::var("LANDFALL_PROVIDER").unwrap_or_else(|_| "google".to_string());
     let path = auth_path().ok_or("no opencode auth.json for the API key")?;
@@ -258,9 +267,17 @@ fn run_voice() -> Result<(), String> {
         ("x-goog-api-key".to_string(), key),
         ("Content-Type".to_string(), "application/json".to_string()),
     ];
-    let body = landfall_agent::voice::transcription_body(&encoded);
+    let body = landfall_agent::voice::transcription_body(encoded);
     let response = UreqTransport.post_json(&url, &headers, &body)?;
-    println!("{}", landfall_agent::voice::parse_transcription(&response)?);
+    landfall_agent::voice::parse_transcription(&response)
+}
+
+/// Transcribe an existing WAV file (no microphone).
+fn run_transcribe(path: &str) -> Result<(), String> {
+    use base64::Engine as _;
+    let bytes = std::fs::read(path).map_err(|e| format!("read {path}: {e}"))?;
+    let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
+    println!("{}", transcribe_wav(&encoded)?);
     Ok(())
 }
 

@@ -120,7 +120,7 @@
       "id": "voice-live-transcription",
       "status": "pending",
       "required": false,
-      "note": "needs the user to speak during capture; the provider must be up"
+      "note": "verified end to end with synthetic speech through the opencode server (mimo-v2.6-flash-free): landfall transcribe printed the transcript. Only a live microphone sentence is unverified."
     },
     {
       "id": "live-click-scroll-keys",
