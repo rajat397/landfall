@@ -30,6 +30,7 @@ fn main() -> ExitCode {
         }
         Some("listen") => run_listen(),
         Some("overlay-demo") => run_overlay_demo(),
+        Some("click-here") => run_click_here(),
         Some("voice") => run_voice(),
         Some("run") => {
             let goal = args[2..].join(" ");
@@ -259,6 +260,16 @@ fn run_overlay_demo() -> Result<(), String> {
     std::thread::sleep(std::time::Duration::from_secs(2));
     overlay.draw(&[]).map_err(|e| format!("overlay: {e}"))?;
     println!("overlay: drawn and cleared");
+    Ok(())
+}
+
+/// Left-click once where the pointer already is. Does not move it.
+fn run_click_here() -> Result<(), String> {
+    let mut injector = landfall_platform::uinput::UinputInjector::create(1920, 1080)
+        .map_err(|e| format!("uinput: {e:?}"))?;
+    std::thread::sleep(std::time::Duration::from_millis(300));
+    injector.click_here().map_err(|e| format!("inject: {e:?}"))?;
+    println!("clicked at the current pointer position");
     Ok(())
 }
 

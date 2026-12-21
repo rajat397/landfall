@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Landfall - close the last three items</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font: 16px/1.55 system-ui, sans-serif; max-width: 800px; margin: 3rem auto; padding: 0 1rem; }
+  h1 { font-size: 1.5rem; } h2 { font-size: 1.15rem; margin-top: 2.2rem; border-bottom: 1px solid #8884; padding-bottom: .3rem; }
+  pre { background: #1113; padding: .8rem 1rem; border-radius: 8px; overflow-x: auto; position: relative; }
+  code { font-family: ui-monospace, monospace; }
+  button { position: absolute; top: .4rem; right: .4rem; font-size: .75rem; padding: .2rem .5rem; cursor: pointer; }
+  .want { border-left: 4px solid #2563eb; padding: .5rem 1rem; background: #2563eb22; }
+  .warn { border-left: 4px solid #d97706; padding: .5rem 1rem; background: #d9770622; }
+  ol li { margin: .4rem 0; }
+</style>
+</head>
+<body>
+<h1>Closing the last three items</h1>
+<p>Each section is one thing I need from you. Do them in any order and tell me
+the result of each.</p>
+
+<h2>1. Voice, live</h2>
+<div class="want">Speak one clear sentence during the three-second capture.
+I need the printed transcript.</div>
+<ol>
+  <li>Run this, then speak right away:</li>
+</ol>
+<pre><code>B=/mnt/data/landfall-target/debug/landfall
+LANDFALL_PROVIDER=google LANDFALL_MODEL=gemini-3.8-flash $B voice</code><button data-copy>copy</button></pre>
+<p>It prints <code>listening for about three seconds...</code>, then the
+transcript. Nothing is stored.</p>
+
+<h2>2. A real click</h2>
+<div class="want">I need to know whether the pointer click lands where the
+pointer is.</div>
+<ol>
+  <li>Open a text editor and click into its text area once, by hand.</li>
+  <li>Move the pointer to a different spot in the same text area - <b>do not click</b>.</li>
+  <li>Run:</li>
+</ol>
+<pre><code>B=/mnt/data/landfall-target/debug/landfall
+sg input -c "$B click-here"</code><button data-copy>copy</button></pre>
+<p>The cursor should jump to where the pointer was. It clicks once, at the
+current position, and never moves the pointer.</p>
+
+<h2>3. The approval popup, native on Wayland</h2>
+<div class="want">The popup currently renders through XWayland because one dev
+package is missing.</div>
+<ol>
+  <li>Run:</li>
+</ol>
+<pre><code>sudo apt install -y libxkbcommon-dev libwayland-dev</code><button data-copy>copy</button></pre>
+<ol start="2">
+  <li>Tell me when it is done: I switch the popup to the Wayland backend,
+      rebuild and re-test it.</li>
+</ol>
+
+<div class="warn">Only click where you are willing to lose a click. The click
+command uses your real pointer.</div>
+
+<script>
+for (const b of document.querySelectorAll('[data-copy]')) {
+  b.addEventListener('click', async () => {
+    await navigator.clipboard.writeText(b.parentElement.querySelector('code').innerText);
+    b.textContent = 'copied';
+    setTimeout(() => (b.textContent = 'copy'), 1200);
+  });
+}
+</script>
+</body>
+</html>

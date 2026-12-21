@@ -80,6 +80,18 @@ impl UinputInjector {
 
         Ok(Self { device, width, height })
     }
+
+    /// Press and release the left button at the pointer's current position,
+    /// without moving it. The human decides where the pointer is.
+    pub fn click_here(&mut self) -> IoResult<()> {
+        self.device
+            .emit(&[
+                key_event(KeyCode::BTN_LEFT, true),
+                key_event(KeyCode::BTN_LEFT, false),
+                syn(),
+            ])
+            .map_err(other)
+    }
 }
 
 fn key_event(key: KeyCode, down: bool) -> InputEvent {
