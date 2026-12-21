@@ -8,4 +8,5 @@ pub mod overlay;
 pub mod takeover;
 pub mod uinput;
 pub mod wayland;
+pub mod window;
 pub mod x11;
