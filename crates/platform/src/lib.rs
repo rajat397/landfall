@@ -5,6 +5,7 @@
 
 pub mod audio;
 pub mod overlay;
+pub mod takeover;
 pub mod uinput;
 pub mod wayland;
 pub mod x11;

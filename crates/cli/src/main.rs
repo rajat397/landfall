@@ -282,12 +282,17 @@ fn build_server() -> Result<McpServer, String> {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
-    Ok(McpServer::new(
+    let server = McpServer::new(
         Supervisor::new(Policy::default()).with_approvals(approvals),
         capture,
         injector,
         Box::new(TtyApprover),
-    ))
+    );
+    match landfall_platform::takeover::spawn(server.preempt_flag()) {
+        Ok(count) => eprintln!("landfall: watching {count} input device(s) for user takeover"),
+        Err(_) => eprintln!("landfall: takeover watcher unavailable (no readable input devices)"),
+    }
+    Ok(server)
 }
 
 fn run_mcp() -> Result<(), String> {

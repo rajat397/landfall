@@ -85,6 +85,11 @@ impl McpServer {
         self
     }
 
+    /// The flag the takeover watcher raises on physical input.
+    pub fn preempt_flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.preempt)
+    }
+
     fn record(&mut self, tool: &str, detail: &str, verdict: &str) {
         if let Some(audit) = &mut self.audit {
             let _ = audit.record(now_ms(), tool, detail, verdict);
@@ -215,6 +220,10 @@ impl McpServer {
     }
 
     fn call_tool(&mut self, params: Value) -> Result<Value, (i64, String)> {
+        // Physical input wins before anything else is decided.
+        if self.preempt.swap(false, Ordering::SeqCst) {
+            let _ = self.supervisor.handle(Event::Command(Command::Pause));
+        }
         let name = params
             .get("name")
             .and_then(Value::as_str)
@@ -576,37 +585,21 @@ mod tests {
     }
 
     #[test]
-    fn capture_receives_the_preempt_flag() {
+    fn physical_input_pauses_the_session_before_the_next_call() {
         use super::*;
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::Arc;
-
-        struct CancelAware(Arc<AtomicBool>);
-        impl Capture for CancelAware {
-            fn next_frame(&mut self) -> landfall_io::IoResult<Option<landfall_io::Frame>> {
-                Ok(None)
-            }
-            fn next_frame_cancellable(
-                &mut self,
-                cancel: &AtomicBool,
-            ) -> landfall_io::IoResult<Option<landfall_io::Frame>> {
-                self.0.store(cancel.load(Ordering::SeqCst), Ordering::SeqCst);
-                Ok(None)
-            }
-        }
-
-        let seen = Arc::new(AtomicBool::new(false));
         let mut server = McpServer::new(
             Supervisor::new(landfall_core::policy::Policy::default()),
-            Box::new(CancelAware(Arc::clone(&seen))),
+            Box::new(landfall_io::FakeCapture::new(vec![])),
             Box::new(landfall_io::FakeInjector::default()),
             Box::new(FakeApprover::new(None)),
         );
+        let start = r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"desktop_session","arguments":{"command":"start"}}}"#;
+        let _ = server.handle_line(start);
         server.preempt.store(true, Ordering::SeqCst);
-        let _ = server.handle_line(
-            r#"{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"desktop_observe","arguments":{}}}"#,
-        );
-        assert!(seen.load(Ordering::SeqCst), "capture must receive the preempt flag");
+        let status = r#"{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"desktop_status","arguments":{}}}"#;
+        let out = server.handle_line(status).expect("response");
+        let value: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(value["result"]["structuredContent"]["mode"], "paused");
     }
 
     #[test]
