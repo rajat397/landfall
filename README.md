@@ -1,74 +1,81 @@
-# landfall
+# Landfall
 
-A Linux computer-use agent in the spirit of OpenAI's Skydive: you describe a task
-by voice or text, the agent sees your screen, clicks/types/scrolls for you, draws
-annotations over the app, and a safety gate can stop an action before it runs.
+A Linux computer-use agent. Describe a task by voice or text, and it sees your
+screen, clicks/types/scrolls for you, annotates what it is about to do, and stops
+for your approval on risky actions.
 
-**Not affiliated with OpenAI.** Landfall is an independent Linux
-reimplementation of the computer-use idea; OpenAI's Skydive is a macOS ChatGPT
-feature.
+Landfall is an independent project, not affiliated with OpenAI. OpenAI's Skydive
+is a macOS ChatGPT feature; Landfall is the open, Linux-first counterpart.
 
-Status: **M0 (pure core) complete.** The I/O crates are designed but not built.
-The full v0.2 design - competitive position, platform reality, MCP surface,
-safety model and milestones - is in [DESIGN.md](DESIGN.md).
+**Status: research preview.** The spine works end to end; several capabilities
+are partial. [DESIGN.md](DESIGN.md) has the full design, and
+[status/landfall.json](status/landfall.json) tracks each item honestly - an item
+is only `done` when a command that proves it passes.
 
-## Why Rust first, not Rattle
+## What works
 
-The running system needs Wayland/X11 capture, PipeWire audio, `/dev/uinput`
-injection, async I/O and threads. Rattle (Anthropic's verified Rust-like
-language, research preview) targets x86-64 Linux only and its standard library
-does not yet cover process spawning, `mmap`/`io_uring`, or this ecosystem.
+| Capability | State |
+|---|---|
+| See the screen | Wayland ScreenCast portal capture (verified non-black); X11 XShm capture (X11 sessions) |
+| Understand it | Gemini vision verified; OpenAI chat, OpenAI Responses, Anthropic Messages, Gemini native and opencode-server adapters |
+| Hear you | microphone capture, WAV packaging, transcription request/parse (live check is provider-dependent) |
+| Act | uinput typing confirmed on a real desktop, plus clicks/scroll/keys; XTest on X11 |
+| Annotate | X11 highlight overlay, confirmed on screen |
+| Stay safe | pure safety gate, human-only approval channel, hash-chained audit log, AgentID mandate boundary |
+| Integrate | MCP over stdio; can also plan through a local `opencode serve` |
 
-What *is* verifiable is the part where a bug is a security bug: the safety gate.
-`crates/core` is pure, dependency-free and `#![forbid(unsafe_code)]`, so it can be
-specified and verified in Rattle later, with the Rust implementation kept as the
-oracle until a verified version passes the same tests.
-
-## Workspace
-
-```
-crates/core/      pure safety + action model          <- Rattle-verifiable target
-crates/protocol/  versioned wire types (serde)
-```
-
-`core` has no I/O, no clock and no randomness:
-
-- `action`: the primitive actions (`Move`, `Click`, `Scroll`, `Type`, `Key`, `Wait`,
-  `OpenApp`) and their risk (`ReadOnly`, `Mutating`, `Irreversible`).
-- `policy`: `decide(action, session_state, policy) -> Allowed | NeedsApproval | Blocked`.
-
-Read-only is deliberately narrow (pointer motion, scrolling, waiting, unmodified
-navigation keys). Anything unrecognized is at least `Mutating`, so a new action
-fails safe rather than open. A paused session blocks everything.
-
-## Build and test
+## Quick start
 
 ```sh
-cargo test          # 16 tests: policy behaviour + wire round-trips
-cargo clippy --all-targets -- -D warnings
+./install.sh          # deps, Rust, release build, /dev/uinput, opencode entry
 ```
 
-## Roadmap
+Then log out and back in once if the installer added you to the `input` group,
+and start your MCP client.
 
-- M0: pure core + wire format (done).
-- M1: mock model backend driving a fake injector; deterministic session replay.
-- M2: X11 end-to-end (capture, uinput injection, overlay, mic) with kill switch.
-- M3: OpenAI Realtime backend + voice.
-- M4: Wayland portal capture and RemoteDesktop input, with a capability doctor.
+## Use
 
-## Platform notes (probed on this machine)
+```sh
+landfall mcp                     # MCP server over stdio
+landfall run "<goal>"            # standalone: capture, plan, gate, act
+landfall plan "<goal>"           # one planning step
+landfall voice                   # speak; prints the transcript
+landfall listen                  # microphone levels, nothing stored
+landfall overlay-demo            # draw a highlight box for two seconds
+```
 
-Ubuntu 22.04, GNOME on Wayland (X11 available), PipeWire + PulseAudio, GStreamer
-and FFmpeg present. `/dev/uinput` exists but is root-only: injection needs a udev
-rule or the `input` group. Screen capture on Wayland goes through the
-`xdg-desktop-portal` ScreenCast consent dialog.
+Model configuration comes from the environment (`LANDFALL_PROVIDER`,
+`LANDFALL_MODEL`, `LANDFALL_API`, `LANDFALL_BASE_URL`, `LANDFALL_API_KEY`).
+Without an exported endpoint, Landfall reads opencode's `auth.json`. Keys are
+never printed and never stored in the repository.
 
-## Design lineage
+## Crates
 
-The voice pipeline follows AgentTape's durable rules: a pure planner with
-adapters around it, provenance on every artifact, and measured outputs rather
-than assumed ones. The frame/audio metadata in `protocol` carries sequence and
-timestamp fields for the same reason.
+| Crate | Contents |
+|---|---|
+| `core` | Pure action model, risk classification, safety gate, tool catalog (Rattle-verifiable target) |
+| `protocol` | Versioned wire types |
+| `io` | OS-boundary traits and deterministic fakes |
+| `platform` | Real backends: X11, Wayland portal, uinput, cpal audio, overlay |
+| `agent` | Supervisor state machine, MCP server, planner adapters, approval model, audit log |
+| `approval-ui` | The approval popup |
+| `cli` | The `landfall` binary |
+
+## Safety
+
+- Risky actions wait for a human; the approval channel is separate from the
+  model-facing MCP surface, and an absent channel means denial.
+- Any physical mouse/keyboard input pauses the session and cancels a pending
+  approval; a panic command halts everything.
+- Typed text is redacted in the audit log by default.
+
+Nothing here is security-audited. Do not point it at a desktop holding accounts
+you cannot afford to lose.
+
+## Docs
+
+[DESIGN.md](DESIGN.md) - design and decisions ·
+[docs/INTEGRATION.md](docs/INTEGRATION.md) - MCP clients and the AgentID wrapper
 
 ## License
 

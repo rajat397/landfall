@@ -1,0 +1,1022 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Landfall: a Linux computer-use agent</title>
+<meta name="description" content="Landfall is an open-source computer-use agent for Linux. It sees your screen, plans a task, waits for your approval, then clicks, types and scrolls for you. Apache-2.0, MCP-native, bring your own model.">
+<meta name="color-scheme" content="dark light">
+<meta name="theme-color" content="#0B0F17" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#FAF9F4" media="(prefers-color-scheme: light)">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='5' fill='%230B0F17'/%3E%3Cpath d='M4 18.5h16M7 18.5l3-4.6M17 18.5l-3-4.6' stroke='%23F4B840' stroke-width='1.5' stroke-linecap='round' fill='none'/%3E%3Ccircle cx='12' cy='9.5' r='2.6' fill='%23F4B840'/%3E%3C/svg%3E">
+<style>
+/* ============================================================
+   Landfall landing page
+   One file: tokens, layout, sections. No external assets.
+   ============================================================ */
+
+/* ---- Tokens: dark is the default, light follows the OS ---- */
+:root {
+  color-scheme: dark;
+
+  --bg: #0B0F17;
+  --bg-elev: #0E141F;
+  --surface: #121A27;
+  --surface-2: #16202F;
+  --text: #EEF2F8;
+  --muted: #A9B4C4;
+  --faint: #8592A6;
+  --border: #223044;
+  --border-strong: #3A4B63;
+  --control-border: #526684;
+
+  --accent: #F4B840;
+  --accent-hover: #FFC85C;
+  --accent-ink: #171204;
+  --accent-strong: #F4B840;
+  --focus: #F4B840;
+
+  --ok: #8FE3B0;
+  --ok-soft: rgba(143, 227, 176, .10);
+  --wip: #F4B840;
+  --wip-soft: rgba(244, 184, 64, .10);
+
+  --glow: rgba(244, 184, 64, .13);
+  --shadow: inset 0 1px 0 rgba(255, 255, 255, .04);
+
+  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+
+  --step--1: 0.8125rem;
+  --step-0: 1rem;
+  --step-1: clamp(1.0625rem, 1rem + 0.3vw, 1.1875rem);
+  --step-2: clamp(1.25rem, 1.15rem + 0.5vw, 1.5rem);
+  --step-3: clamp(1.75rem, 1.4rem + 1.5vw, 2.5rem);
+  --step-4: clamp(2.35rem, 1.6rem + 3.4vw, 4rem);
+
+  --radius: 16px;
+  --radius-sm: 10px;
+  --wrap: 1120px;
+  --pad-section: clamp(56px, 9vw, 104px);
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    color-scheme: light;
+
+    --bg: #F7F8FA;
+    --bg-elev: #EFF1F4;
+    --surface: #FFFFFF;
+    --surface-2: #F2F4F7;
+    --text: #141A23;
+    --muted: #4A5468;
+    --faint: #5D6879;
+    --border: #E1E5EB;
+    --border-strong: #B7BDC7;
+    --control-border: #868E99;
+
+    --accent: #F4B840;
+    --accent-hover: #E5A526;
+    --accent-ink: #171204;
+    --accent-strong: #8A5A00;
+    --focus: #8A5A00;
+
+    --ok: #1D6B45;
+    --ok-soft: rgba(29, 107, 69, .08);
+    --wip: #8A5A00;
+    --wip-soft: rgba(138, 90, 0, .08);
+
+    --glow: rgba(180, 83, 9, .08);
+    --shadow: 0 1px 2px rgba(20, 26, 35, .05);
+  }
+}
+
+/* ---- Base ---- */
+*, *::before, *::after { box-sizing: border-box; }
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: var(--step-0);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+h1, h2, h3 {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.12;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+p { margin: 0; text-wrap: pretty; }
+
+ul, ol { margin: 0; padding: 0; }
+
+a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+  text-decoration-color: var(--faint);
+  transition: color .16s ease, text-decoration-color .16s ease;
+}
+a:hover {
+  color: var(--accent-strong);
+  text-decoration-color: currentColor;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+
+::selection {
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+
+img, svg { max-width: 100%; }
+
+.sprite {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+}
+
+.icon {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.skip-link {
+  position: absolute;
+  left: 16px;
+  top: -100px;
+  z-index: 10;
+  padding: 10px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 600;
+  text-decoration: none;
+}
+.skip-link:focus { top: 16px; }
+
+.wrap {
+  width: min(var(--wrap), 100% - clamp(2rem, 6vw, 5rem));
+  margin-inline: auto;
+}
+
+/* ---- Header ---- */
+.site-header {
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.header-inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: clamp(12px, 3vw, 28px);
+  padding-block: 16px;
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  font-weight: 600;
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+  text-decoration: none;
+}
+.brand:hover { color: var(--text); }
+
+.brand-mark {
+  width: 26px;
+  height: 26px;
+  flex: none;
+}
+
+.site-nav { margin-left: auto; }
+.site-nav ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: clamp(12px, 2vw, 24px);
+  list-style: none;
+}
+.site-nav a {
+  font-size: 0.875rem;
+  color: var(--muted);
+  text-decoration: none;
+}
+.site-nav a:hover { color: var(--text); text-decoration: underline; }
+
+/* ---- Buttons ---- */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0.8rem 1.15rem;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+}
+.btn .icon { width: 16px; height: 16px; }
+
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--accent-ink);
+}
+.btn-primary:hover {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+  color: var(--accent-ink);
+}
+
+.btn-secondary {
+  background: transparent;
+  border-color: var(--control-border);
+  color: var(--text);
+}
+.btn-secondary:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.btn-sm {
+  padding: 0.55rem 0.8rem;
+  font-size: 0.8125rem;
+  border-radius: 8px;
+}
+
+/* ---- Hero ---- */
+.hero {
+  position: relative;
+  overflow: hidden;
+  padding-block: clamp(56px, 9vw, 112px) clamp(48px, 7vw, 80px);
+  border-bottom: 1px solid var(--border);
+}
+
+.hero::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: radial-gradient(720px 380px at 82% -10%, var(--glow), transparent 72%);
+}
+
+.hero .wrap { position: relative; }
+
+.eyebrow {
+  margin: 0 0 18px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.hero h1 {
+  max-width: 17ch;
+  font-size: var(--step-4);
+  letter-spacing: -0.04em;
+  line-height: 1.02;
+}
+
+.h1-sub {
+  display: block;
+  margin-top: 0.9rem;
+  font-family: var(--font-mono);
+  font-size: clamp(0.9rem, 0.7rem + 0.8vw, 1.125rem);
+  font-weight: 400;
+  letter-spacing: 0.02em;
+  color: var(--accent-strong);
+}
+
+.hero-lede {
+  max-width: 62ch;
+  margin-top: 22px;
+  font-size: var(--step-1);
+  color: var(--muted);
+}
+
+.hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 30px;
+}
+
+.hero-note {
+  margin-top: 16px;
+  font-size: var(--step--1);
+  color: var(--faint);
+}
+.hero-note span { color: var(--muted); }
+
+/* Differentiator rail, part of the hero */
+.principles {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 20px 28px;
+  margin-top: clamp(40px, 6vw, 56px);
+  padding-top: 26px;
+  border-top: 1px solid var(--border);
+  list-style: none;
+}
+.principles strong {
+  display: block;
+  font-size: 0.875rem;
+  letter-spacing: -0.01em;
+}
+.principles span {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* ---- Sections ---- */
+.section {
+  padding-block: var(--pad-section);
+  scroll-margin-top: 24px;
+}
+.section-alt { background: var(--bg-elev); }
+.section-lined { border-bottom: 1px solid var(--border); }
+
+.section-head {
+  max-width: 760px;
+  margin-bottom: clamp(32px, 5vw, 56px);
+}
+.section-head h2 {
+  margin-top: 10px;
+  font-size: var(--step-3);
+}
+.section-head p {
+  max-width: 62ch;
+  margin-top: 16px;
+  color: var(--muted);
+  font-size: var(--step-1);
+}
+.eyebrow-num {
+  margin-right: 0.6em;
+  color: var(--accent-strong);
+}
+
+/* ---- Cards: what it does ---- */
+.cards-3 {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: 20px;
+}
+
+.card {
+  padding: clamp(22px, 3vw, 30px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  transition: border-color .16s ease;
+}
+.card:hover { border-color: var(--border-strong); }
+
+.card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.card-head .icon {
+  width: 22px;
+  height: 22px;
+  margin-top: 1px;
+  color: var(--accent-strong);
+}
+
+.card h3 { font-size: 1.1875rem; letter-spacing: -0.015em; }
+.card p {
+  margin-top: 10px;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 20px;
+  list-style: none;
+}
+.tags li {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--faint);
+}
+
+.section-footnote {
+  max-width: 72ch;
+  margin-top: 26px;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+/* ---- Steps: how it works ---- */
+.steps {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 24px;
+  list-style: none;
+  counter-reset: step;
+}
+
+.step {
+  position: relative;
+  padding-top: 20px;
+  border-top: 1px solid var(--border-strong);
+}
+.step::before {
+  content: "";
+  position: absolute;
+  top: -4px;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.step-num {
+  display: block;
+  margin-bottom: 14px;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+  letter-spacing: 0.1em;
+  color: var(--accent-strong);
+}
+
+.step h3 { font-size: 1.125rem; }
+.step p {
+  margin-top: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.6;
+  color: var(--muted);
+}
+
+/* ---- Status ---- */
+.status-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: clamp(28px, 5vw, 56px);
+}
+
+.status-col h3 {
+  margin: 0 0 8px;
+  font-size: 0.9375rem;
+  letter-spacing: 0;
+}
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  font-family: var(--font-mono);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+.chip::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.chip-ok { color: var(--ok); background: var(--ok-soft); }
+.chip-wip { color: var(--wip); background: var(--wip-soft); }
+
+.status-list {
+  margin-top: 8px;
+  list-style: none;
+}
+.status-list li {
+  position: relative;
+  padding: 13px 0 13px 24px;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.9375rem;
+  line-height: 1.6;
+}
+.status-list li:last-child { border-bottom: 0; }
+.status-list li::before {
+  content: "";
+  position: absolute;
+  left: 2px;
+  top: 1.25em;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
+  transform: rotate(45deg);
+  background: var(--faint);
+}
+.is-working .status-list li::before { background: var(--ok); }
+.is-wip .status-list li::before { background: var(--wip); }
+
+.status-note {
+  margin-top: clamp(28px, 4vw, 40px);
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  font-size: 0.875rem;
+  color: var(--muted);
+}
+
+/* ---- Safety ---- */
+.safety-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+  gap: 32px 40px;
+  list-style: none;
+}
+.safety-item {
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.safety-item .icon {
+  width: 22px;
+  height: 22px;
+  color: var(--accent-strong);
+}
+.safety-item h3 {
+  margin-top: 14px;
+  font-size: 1.0625rem;
+  letter-spacing: -0.01em;
+}
+.safety-item p {
+  margin-top: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.65;
+  color: var(--muted);
+}
+
+/* ---- Footer ---- */
+.site-footer {
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+  padding-block: clamp(40px, 6vw, 64px) 32px;
+}
+
+.footer-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24px;
+}
+.footer-cta h2 {
+  font-size: var(--step-2);
+  letter-spacing: -0.02em;
+}
+.footer-cta p {
+  margin-top: 6px;
+  font-size: 0.9375rem;
+  color: var(--muted);
+}
+
+.footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 22px;
+  margin-top: 36px;
+  list-style: none;
+  font-size: 0.875rem;
+}
+.footer-links a { color: var(--muted); }
+
+.footer-bottom {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 12px 32px;
+  margin-top: 28px;
+  padding-top: 22px;
+  border-top: 1px solid var(--border);
+  font-size: var(--step--1);
+  color: var(--faint);
+}
+.footer-bottom p { max-width: 68ch; }
+.footer-bottom .license { white-space: nowrap; }
+
+/* ---- Responsive ---- */
+@media (max-width: 900px) {
+  .principles { grid-template-columns: 1fr 1fr; }
+  .steps { grid-template-columns: 1fr 1fr; gap: 32px 24px; }
+}
+
+@media (max-width: 820px) {
+  .status-grid { grid-template-columns: 1fr; }
+}
+
+@media (max-width: 720px) {
+  .site-nav {
+    order: 3;
+    flex-basis: 100%;
+    margin-left: 0;
+  }
+  .site-nav ul { gap: 16px; }
+  .site-nav a { font-size: 0.8125rem; }
+  .header-cta { margin-left: auto; }
+}
+
+@media (max-width: 560px) {
+  .steps { grid-template-columns: 1fr; }
+  .principles { grid-template-columns: 1fr; gap: 16px; }
+  .hero h1 { letter-spacing: -0.03em; }
+}
+
+@media (max-width: 400px) {
+  .btn { width: 100%; }
+  .header-cta.btn { width: auto; }
+  .footer-top .btn { width: 100%; }
+}
+
+/* ---- Motion ---- */
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+</style>
+</head>
+<body id="top">
+
+<svg class="sprite" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="i-logo" viewBox="0 0 24 24">
+    <path d="M3 18.5h18" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>
+    <path d="M6.8 18.5l3.1-4.8M17.2 18.5l-3.1-4.8" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" fill="none"/>
+    <circle cx="12" cy="9.5" r="2.7" fill="var(--accent)"/>
+  </symbol>
+  <symbol id="i-arrow" viewBox="0 0 24 24">
+    <path d="M7 17L17 7M9.5 7H17v7.5"/>
+  </symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24">
+    <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z"/>
+    <circle cx="12" cy="12" r="3.2"/>
+  </symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24">
+    <path d="M12 3l7 2.8v5.5c0 4.2-2.9 7.5-7 9.2-4.1-1.7-7-5-7-9.2V5.8L12 3z"/>
+    <path d="M8.6 11.9l2.3 2.3 4.5-4.7"/>
+  </symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24">
+    <path d="M12 3.5l8.5 4.6L12 12.7 3.5 8.1 12 3.5z"/>
+    <path d="M3.5 12.2L12 16.8l8.5-4.6"/>
+    <path d="M3.5 16.1L12 20.7l8.5-4.6"/>
+  </symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="8.5"/>
+    <path d="M10 9.2v5.6M14 9.2v5.6"/>
+  </symbol>
+  <symbol id="i-ledger" viewBox="0 0 24 24">
+    <rect x="5" y="3.5" width="14" height="17" rx="2"/>
+    <path d="M9 8h6M9 12h6M9 16h4"/>
+  </symbol>
+  <symbol id="i-network" viewBox="0 0 24 24">
+    <circle cx="12" cy="12" r="2.8"/>
+    <circle cx="4.8" cy="5" r="1.9"/>
+    <circle cx="19.2" cy="5" r="1.9"/>
+    <circle cx="4.8" cy="19" r="1.9"/>
+    <circle cx="19.2" cy="19" r="1.9"/>
+    <path d="M6.3 6.5l3.7 3.7M17.7 6.5l-3.7 3.7M6.3 17.5l3.7-3.7M17.7 17.5l-3.7-3.7"/>
+  </symbol>
+  <symbol id="i-proof" viewBox="0 0 24 24">
+    <path d="M12 2.8l7.6 4.4v8.6L12 20.2l-7.6-4.4V7.2L12 2.8z"/>
+    <path d="M8.7 11.9l2.3 2.3 4.5-4.7"/>
+  </symbol>
+</svg>
+
+<a class="skip-link" href="#main">Skip to content</a>
+
+<header class="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top" aria-label="Landfall, back to top">
+      <svg class="brand-mark" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#i-logo"/></svg>
+      Landfall
+    </a>
+    <nav class="site-nav" aria-label="Sections">
+      <ul>
+        <li><a href="#what">What it does</a></li>
+        <li><a href="#how">How it works</a></li>
+        <li><a href="#status">Status</a></li>
+        <li><a href="#safety">Safety</a></li>
+      </ul>
+    </nav>
+    <a class="btn btn-secondary btn-sm header-cta" href="https://github.com/rajat397/landfall">
+      GitHub
+      <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg>
+    </a>
+  </div>
+</header>
+
+<main id="main" tabindex="-1">
+
+  <!-- Hero -->
+  <section class="hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <h1 id="hero-title">
+        Your computer, at the speed of thought.
+        <span class="h1-sub">On Linux.</span>
+      </h1>
+      <p class="hero-lede">
+        AI writes the code, then stops at the desktop. Landfall is the open-source
+        computer-use agent for Linux that closes the gap: give it a task by voice or
+        text and it reads your screen, plans the steps, then clicks, types or scrolls
+        for you, stopping for your approval before anything risky.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="https://github.com/rajat397/landfall">
+          View on GitHub
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg>
+        </a>
+        <a class="btn btn-secondary" href="https://github.com/rajat397/landfall/blob/main/DESIGN.md">Read the design</a>
+      </div>
+      <p class="hero-note"><span>Research preview &middot; Apache-2.0 &middot; Linux.</span> An independent project, not affiliated with OpenAI.</p>
+
+      <ul class="principles">
+        <li><strong>Linux-native</strong><span>Real Wayland and X11 control, not a port.</span></li>
+        <li><strong>MCP-native</strong><span>Plugs into the agent you already run.</span></li>
+        <li><strong>Honest privacy</strong><span>One named endpoint, no silent egress.</span></li>
+        <li><strong>Built to be verified</strong><span>A small, pure safety core.</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- What it does -->
+  <section class="section section-lined" id="what" aria-labelledby="what-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow"><span class="eyebrow-num">01</span>What it does</p>
+        <h2 id="what-title">Eyes, hands and a conscience for the desktop.</h2>
+      </div>
+
+      <div class="cards-3">
+        <article class="card">
+          <div class="card-head">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-eye"/></svg>
+            <h3>Sees what you see</h3>
+          </div>
+          <p>
+            Captures your screen on Wayland through the ScreenCast portal, or on X11
+            with XShm. The model plans against your real desktop, not a mock-up of it.
+          </p>
+          <ul class="tags" aria-label="Platforms">
+            <li>Wayland</li>
+            <li>X11</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg>
+            <h3>Acts only with your say-so</h3>
+          </div>
+          <p>
+            Every action is risk-classified before it runs. Anything that changes
+            state waits for a human on an approval channel the model cannot reach,
+            and the decision is written to a hash-chained audit log.
+          </p>
+          <ul class="tags" aria-label="Safety features">
+            <li>Approval channel</li>
+            <li>Audit log</li>
+          </ul>
+        </article>
+
+        <article class="card">
+          <div class="card-head">
+            <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-network"/></svg>
+            <h3>Works with the agent you already use</h3>
+          </div>
+          <p>
+            Serves MCP over stdio, so opencode, Claude Code, Codex or Cursor can plan
+            while Landfall is the eyes, hands and gate. Or run it standalone with any
+            model key.
+          </p>
+          <ul class="tags" aria-label="Integration">
+            <li>MCP</li>
+            <li>Bring your own model</li>
+          </ul>
+        </article>
+      </div>
+
+      <p class="section-footnote">
+        It also hears you: microphone to transcript. And it annotates what it is about
+        to do, on screen, before it acts.
+      </p>
+    </div>
+  </section>
+
+  <!-- How it works -->
+  <section class="section section-alt section-lined" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow"><span class="eyebrow-num">02</span>How it works</p>
+        <h2 id="how-title">See, plan, gate, act.</h2>
+        <p>
+          Capable vision models can now read a screen, and MCP gives agents a standard
+          way to reach tools. Landfall connects both to the Linux desktop, with a gate
+          in the middle.
+        </p>
+      </div>
+
+      <ol class="steps">
+        <li class="step">
+          <span class="step-num" aria-hidden="true">01</span>
+          <h3>See</h3>
+          <p>Capture the active screen as one frame, through the Wayland portal or X11.</p>
+        </li>
+        <li class="step">
+          <span class="step-num" aria-hidden="true">02</span>
+          <h3>Plan</h3>
+          <p>Your model turns the task into a short batch of typed actions: click, type, key, scroll, open.</p>
+        </li>
+        <li class="step">
+          <span class="step-num" aria-hidden="true">03</span>
+          <h3>Gate</h3>
+          <p>The safety core scores each action from R0 to R3. State-changing and irreversible steps wait for you. A timeout is a deny.</p>
+        </li>
+        <li class="step">
+          <span class="step-num" aria-hidden="true">04</span>
+          <h3>Act</h3>
+          <p>Approved actions are injected through uinput, which reaches both Wayland and X11 apps. Annotations show the intent, and the audit log keeps the record.</p>
+        </li>
+      </ol>
+    </div>
+  </section>
+
+  <!-- Status -->
+  <section class="section section-lined" id="status" aria-labelledby="status-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow"><span class="eyebrow-num">03</span>Status</p>
+        <h2 id="status-title">Honest status.</h2>
+        <p>
+          Landfall is a research preview. The spine works end to end; several
+          capabilities are partial. An item counts as working only when a command that
+          proves it passes.
+        </p>
+      </div>
+
+      <div class="status-grid">
+        <div class="status-col is-working">
+          <h3><span class="chip chip-ok">Working</span></h3>
+          <ul class="status-list">
+            <li>Screen capture: Wayland ScreenCast portal (verified non-black) and X11 XShm.</li>
+            <li>Input through uinput: typing confirmed on a real desktop, plus clicks, scroll and keys.</li>
+            <li>MCP server over stdio, with a terminal approval card and an X11 approval popup.</li>
+            <li>Safety gate, hash-chained audit log, and an approval channel separate from the model.</li>
+            <li>Planner adapters: OpenAI chat and Responses, Gemini, Anthropic Messages, opencode server.</li>
+          </ul>
+        </div>
+
+        <div class="status-col is-wip">
+          <h3><span class="chip chip-wip">In progress</span></h3>
+          <ul class="status-list">
+            <li>AgentID mandate wrapper and signed receipts: documented, not yet wrapped in practice.</li>
+            <li>Approval popup is X11-only for now; the terminal card is the fallback on Wayland.</li>
+            <li>On-screen annotation: the X11 overlay is confirmed. On Wayland it is burned into the frame with a preview window, because GNOME lacks layer shell.</li>
+            <li>Voice: capture and transcript parsing are wired; live quality depends on the speech provider.</li>
+            <li>Window-scoped private mode is designed with a negative test but not yet verified. A learned safety classifier is out of scope for v0.1.</li>
+          </ul>
+        </div>
+      </div>
+
+      <p class="status-note">
+        Not security-audited. Do not point Landfall at a desktop holding accounts you
+        cannot afford to lose. The machine-readable status lives in
+        <a href="https://github.com/rajat397/landfall/blob/main/status/landfall.json">status/landfall.json</a>.
+      </p>
+    </div>
+  </section>
+
+  <!-- Safety -->
+  <section class="section section-alt" id="safety" aria-labelledby="safety-title">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="eyebrow"><span class="eyebrow-num">04</span>Safety</p>
+        <h2 id="safety-title">Permission is the product.</h2>
+        <p>
+          An agent that can click anything has to stop. Landfall keeps the human
+          outside the model's reach and the safety core small enough to reason about.
+        </p>
+      </div>
+
+      <ul class="safety-grid">
+        <li class="safety-item">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-shield"/></svg>
+          <h3>A separate approval channel</h3>
+          <p>Risky actions wait for a human, and that channel is separate from the model-facing MCP surface. If no channel is present, the answer is no.</p>
+        </li>
+        <li class="safety-item">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-layers"/></svg>
+          <h3>Risk classes, no fast path</h3>
+          <p>R0 observe through R3 irreversible. R2 and R3 always ask, a timeout is a deny, and a key press is a real press even in a text field.</p>
+        </li>
+        <li class="safety-item">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-pause"/></svg>
+          <h3>You always win</h3>
+          <p>Any physical mouse or keyboard input pauses the session and cancels a pending approval. A panic command halts everything.</p>
+        </li>
+        <li class="safety-item">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-ledger"/></svg>
+          <h3>A record you can audit</h3>
+          <p>Decisions go into a hash-chained JSONL log, with typed text redacted by default.</p>
+        </li>
+        <li class="safety-item">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-network"/></svg>
+          <h3>Named egress only</h3>
+          <p>Traffic goes only to the model or speech endpoint you chose. A packet-capture gate in CI checks that claim.</p>
+        </li>
+        <li class="safety-item">
+          <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-proof"/></svg>
+          <h3>A core built for proof</h3>
+          <p>The safety gate is a pure Rust crate with a fake for every OS boundary, kept as a target for formal verification with Rattle.</p>
+        </li>
+      </ul>
+    </div>
+  </section>
+
+</main>
+
+<footer class="site-footer">
+  <div class="wrap">
+    <div class="footer-top">
+      <div class="footer-cta">
+        <h2>Start with the code.</h2>
+        <p>Apache-2.0, Linux-first, bring your own model.</p>
+      </div>
+      <a class="btn btn-primary" href="https://github.com/rajat397/landfall">
+        View on GitHub
+        <svg class="icon" aria-hidden="true" focusable="false"><use href="#i-arrow"/></svg>
+      </a>
+    </div>
+
+    <ul class="footer-links">
+      <li><a href="https://github.com/rajat397/landfall">GitHub</a></li>
+      <li><a href="https://github.com/rajat397/landfall/blob/main/DESIGN.md">Design</a></li>
+      <li><a href="https://github.com/rajat397/landfall/blob/main/docs/INTEGRATION.md">Integration</a></li>
+      <li><a href="https://github.com/rajat397/landfall/blob/main/status/landfall.json">Status</a></li>
+      <li><a href="https://github.com/rajat397/landfall/blob/main/LICENSE">License</a></li>
+    </ul>
+
+    <div class="footer-bottom">
+      <p class="license">Landfall is open source under Apache-2.0.</p>
+      <p>
+        Independent project, not affiliated with OpenAI. OpenAI's Skydive is a macOS
+        ChatGPT feature; Landfall is the open, Linux-first counterpart.
+      </p>
+    </div>
+  </div>
+</footer>
+
+</body>
+</html>
