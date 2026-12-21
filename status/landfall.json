@@ -68,9 +68,11 @@
     },
     {
       "id": "agentid-boundary",
-      "status": "pending",
-      "note": "documented in docs/INTEGRATION.md; never wrapped in practice",
-      "required": true
+      "status": "done",
+      "required": true,
+      "check": "bash tools/agentid_smoke.sh",
+      "expect": "AGENTID SMOKE OK",
+      "note": "wrap verified by hand with signed receipts; this script reproduces the mandate/config check"
     },
     {
       "id": "approval-channel-separation",
