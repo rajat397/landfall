@@ -29,13 +29,20 @@ the trust boundary is what is missing.
 ## Quick start
 
 ```sh
+curl -fsSL https://raw.githubusercontent.com/rajat397/landfall/main/scripts/bootstrap.sh | bash
+```
+
+That downloads the latest release, verifies its checksum, installs the binaries
+and desktop entry, sets up `/dev/uinput` access (one `sudo` prompt) and
+registers the MCP server with opencode. Log out and back in once if it adds you
+to the `input` group.
+
+From source instead:
+
+```sh
 git clone https://github.com/rajat397/landfall && cd landfall
 ./install.sh
 ```
-
-The installer adds the system dependencies, Rust, the release build,
-`/dev/uinput` access and the opencode MCP entry. Log out and back in once if it
-adds you to the `input` group.
 
 Then, in an MCP client, call `desktop_status`, `desktop_observe` (share your
 screen once when the portal asks), `desktop_session` and `desktop_act`.
