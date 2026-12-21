@@ -29,6 +29,7 @@ fn main() -> ExitCode {
             }
         }
         Some("listen") => run_listen(),
+        Some("overlay-demo") => run_overlay_demo(),
         Some("voice") => run_voice(),
         Some("run") => {
             let goal = args[2..].join(" ");
@@ -245,6 +246,19 @@ fn run_voice() -> Result<(), String> {
     let body = landfall_agent::voice::transcription_body(&encoded);
     let response = UreqTransport.post_json(&url, &headers, &body)?;
     println!("{}", landfall_agent::voice::parse_transcription(&response)?);
+    Ok(())
+}
+
+/// Draw a highlight box for two seconds, then clear it.
+fn run_overlay_demo() -> Result<(), String> {
+    use landfall_io::Overlay;
+    let mut overlay = landfall_platform::overlay::X11Overlay::connect()
+        .map_err(|e| format!("overlay: {e}"))?;
+    let note = landfall_io::Annotation { x: 100, y: 100, w: 400, h: 300, text: String::new() };
+    overlay.draw(&[note]).map_err(|e| format!("overlay: {e}"))?;
+    std::thread::sleep(std::time::Duration::from_secs(2));
+    overlay.draw(&[]).map_err(|e| format!("overlay: {e}"))?;
+    println!("overlay: drawn and cleared");
     Ok(())
 }
 
