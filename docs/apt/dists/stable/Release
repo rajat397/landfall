@@ -1,0 +1,24 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Mon, 21 Dec 2026 18:05:47 +0000
+Description: Landfall apt repository
+Label: Landfall
+Origin: Landfall
+Suite: stable
+MD5Sum:
+ acd5a294f443ae10c815da722d1950a5              177 Release
+ dbbdc5cc54d64d36d3d61e87a36e3bcf              873 main/binary-amd64/Packages
+ 9799767334cfa72c922636f2dcb6c4a4              609 main/binary-amd64/Packages.gz
+SHA1:
+ eb4dccee3f7a3705f13ec0ddaefe6115f46ca59c              177 Release
+ 8445acfe15eb02f053058b2bd5d09064adc07be8              873 main/binary-amd64/Packages
+ 26c14dba45aa1e69ac7a1bda9d88d78958324a34              609 main/binary-amd64/Packages.gz
+SHA256:
+ 93bd3df2505e2102f643f1594e4c8b9b4560fda704a9d70a4c614ea59941f2b1              177 Release
+ 622cb28ee680ba2c6a96ead7c361f87b6189259dd101c632ad36f01db34370dd              873 main/binary-amd64/Packages
+ 41b916fa261d8522b20289b9887f4aa4188214d106f9681b9b8900bc1be2ae79              609 main/binary-amd64/Packages.gz
+SHA512:
+ 49359d5e764b419adb079b09af6261c84861cd9256cc9cb55a25f4a3e3458debae08410cfa4298e5f342bbd5886f85b7efa16a56404fc4cc158c09df781c3e5d              177 Release
+ 836ceae1662444ad2fda76f1131be5ec734cd4cb305868d0efb9e458073f8ba8df78df03dbd8930c8efdcc25d4e9e9f7ab5c1108fa119d09b5b721c424d6d7f2              873 main/binary-amd64/Packages
+ 198a3388fd701592fc015a9a3f25a54bbb5c8c1e66935c44163131e673cd8c8eed0f134c5be822a815a23b0f5b4bc6b1ff8362f9a94d330d19eb7dd0a7c0d2cc              609 main/binary-amd64/Packages.gz

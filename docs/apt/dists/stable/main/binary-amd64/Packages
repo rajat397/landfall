@@ -1,0 +1,20 @@
+Package: landfall
+Architecture: amd64
+Version: 0.1.0
+Priority: optional
+Section: utils
+Maintainer: Rajat Srivastava <rajat242003@gmail.com>
+Depends: libc6
+Recommends: pipewire, xdg-desktop-portal-gnome | xdg-desktop-portal
+Filename: /home/rajat/projects/landfall/docs/apt/pool/main/l/landfall/landfall_0.1.0_amd64.deb
+Size: 5032642
+MD5sum: d4ef078a58f64ffa406f738798af1847
+SHA1: 44914137f5572e58bf5b443b4ae4c3f79b1ff8ca
+SHA256: 92b0d4fb3849f9d4ab09b21c3bb82506d22051951c8a3c92e524dba417f21728
+SHA512: 233ec9d5b3bd7448699b2d4f81683eedb6b10cf0e8e7b6c0776d102989eace95537a79d3980fde300c8cd38d4fec26f70a6bc83ea379279eb349aa8ab242fde5
+Homepage: https://github.com/rajat397/landfall
+Description: Linux computer-use agent
+ Landfall captures the screen, hears the user and injects input through
+ the MCP protocol, with a human-only approval channel and a hash-chained
+ audit log.
+
