@@ -3,6 +3,7 @@ name: release
 on:
   push:
     tags: ["v*"]
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -12,6 +13,8 @@ jobs:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: system libraries
         run: |
           sudo apt-get update
@@ -23,7 +26,25 @@ jobs:
         run: |
           bash scripts/package.sh
           bash scripts/package-deb.sh
+      - name: import the apt signing key
+        env:
+          APT_GPG_KEY: ${{ secrets.APT_GPG_KEY }}
+        run: printf '%s' "$APT_GPG_KEY" | gpg --batch --import
+      - name: build the apt repository
+        run: bash scripts/package-apt-repo.sh
+      - name: publish the apt repository
+        run: |
+          git config user.name "github-actions"
+          git config user.email "actions@users.noreply.github.com"
+          git add docs/apt
+          if git diff --cached --quiet; then
+            echo "apt repository unchanged"
+          else
+            git commit -m "Update the apt repository for ${GITHUB_REF_NAME}"
+            git push origin HEAD:main
+          fi
       - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
         with:
           files: |
             dist/*.tar.gz

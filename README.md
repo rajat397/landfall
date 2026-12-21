@@ -26,23 +26,28 @@ the trust boundary is what is missing.
 - **Approval stays human-only** - off the model-facing surface, with a hash-chained audit log.
 - **You see what it sees** - `desktop_observe` returns the frame as an image, optionally marking a region.
 
-## Quick start
+## Install
+
+Debian / Ubuntu, through a signed apt repository:
+
+```sh
+curl -fsSL https://rajat397.github.io/landfall/apt/key.asc \
+  | sudo gpg --dearmor -o /usr/share/keyrings/landfall.gpg
+echo "deb [signed-by=/usr/share/keyrings/landfall.gpg] \
+https://rajat397.github.io/landfall/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/landfall.list
+sudo apt update && sudo apt install landfall
+```
+
+Any other Linux, from the release tarball:
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/rajat397/landfall/main/scripts/bootstrap.sh | bash
 ```
 
-That downloads the latest release, verifies its checksum, installs the binaries
-and desktop entry, sets up `/dev/uinput` access (one `sudo` prompt) and
-registers the MCP server with opencode. Log out and back in once if it adds you
-to the `input` group.
-
-From source instead:
-
-```sh
-git clone https://github.com/rajat397/landfall && cd landfall
-./install.sh
-```
+Both set up `/dev/uinput` access through the package's udev rule (uaccess, so
+no re-login). Register the MCP server with your client afterwards, or from
+source run `./install.sh`, which does it for opencode.
 
 Then, in an MCP client, call `desktop_status`, `desktop_observe` (share your
 screen once when the portal asks), `desktop_session` and `desktop_act`.
