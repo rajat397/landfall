@@ -232,6 +232,20 @@ fn run_voice() -> Result<(), String> {
 
     let wav = landfall_agent::voice::wav(&samples, rate, channels);
     let encoded = base64::engine::general_purpose::STANDARD.encode(wav);
+    // Through opencode's server, the model, key and quota are opencode's own.
+    if std::env::var("LANDFALL_API").as_deref() == Ok("opencode-server") {
+        let base = std::env::var("LANDFALL_BASE_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:4096".to_string());
+        let mut server = OpenCodeServer::new(UreqTransport, base);
+        if let (Ok(provider), Ok(model)) = (
+            std::env::var("LANDFALL_OPENCODE_PROVIDER"),
+            std::env::var("LANDFALL_OPENCODE_MODEL"),
+        ) {
+            server = server.with_model(provider, model);
+        }
+        println!("{}", server.transcribe(&encoded)?);
+        return Ok(());
+    }
     let provider = std::env::var("LANDFALL_PROVIDER").unwrap_or_else(|_| "google".to_string());
     let path = auth_path().ok_or("no opencode auth.json for the API key")?;
     let auth = std::fs::read_to_string(path).map_err(|e| e.to_string())?;

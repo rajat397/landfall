@@ -409,18 +409,60 @@ impl<T: Transport> OpenCodeServer<T> {
     }
 }
 
+impl<T: Transport> OpenCodeServer<T> {
+    fn ensure_session(&mut self) -> Result<String, String> {
+        if let Some(id) = &self.session {
+            return Ok(id.clone());
+        }
+        let response = self.post("/session", "{}")?;
+        let created: Value =
+            serde_json::from_str(&response).map_err(|e| format!("session create is not JSON: {e}"))?;
+        let id = created["id"]
+            .as_str()
+            .ok_or_else(|| "session create returned no id".to_string())?
+            .to_string();
+        self.session = Some(id.clone());
+        Ok(id)
+    }
+
+    /// Transcribe base64 WAV audio with the server's model.
+    ///
+    /// The audio travels as a file part (a data URL), so the model, key and
+    /// quota are opencode's, exactly as for planning.
+    pub fn transcribe(&mut self, wav_base64: &str) -> Result<String, String> {
+        let mut body = json!({
+            "parts": [
+                {"type": "text", "text": "Transcribe the speech in this audio. Reply with the transcript only, no commentary."},
+                {"type": "file", "mime": "audio/wav", "filename": "speech.wav",
+                 "url": format!("data:audio/wav;base64,{wav_base64}")},
+            ],
+        });
+        if let Some((provider, model)) = &self.model {
+            body["model"] = json!({"providerID": provider, "modelID": model});
+        }
+        let id = self.ensure_session()?;
+        let response = self.post(&format!("/session/{id}/message"), &body.to_string())?;
+        let value: Value =
+            serde_json::from_str(&response).map_err(|e| format!("response is not JSON: {e}"))?;
+        let parts = value["parts"]
+            .as_array()
+            .ok_or_else(|| "response has no parts".to_string())?;
+        let text: String = parts
+            .iter()
+            .filter(|part| part["type"] == "text")
+            .filter_map(|part| part["text"].as_str())
+            .collect();
+        let text = text.trim().to_string();
+        if text.is_empty() {
+            return Err("empty transcript".to_string());
+        }
+        Ok(text)
+    }
+}
+
 impl<T: Transport> Planner for OpenCodeServer<T> {
     fn next(&mut self, context: &PlanContext) -> Result<PlanStep, String> {
-        if self.session.is_none() {
-            let response = self.post("/session", "{}")?;
-            let created: Value = serde_json::from_str(&response)
-                .map_err(|e| format!("session create is not JSON: {e}"))?;
-            let id = created["id"]
-                .as_str()
-                .ok_or_else(|| "session create returned no id".to_string())?;
-            self.session = Some(id.to_string());
-        }
-        let id = self.session.clone().expect("set above");
+        let id = self.ensure_session()?;
         let body = self.request_body(context);
         let response = self.post(&format!("/session/{id}/message"), &body)?;
         Self::parse_response(&response)
@@ -883,6 +925,21 @@ mod tests {
         let text = format!("{:?}", anthropic(""));
         assert!(!text.contains("a-key"));
         assert!(text.contains("<redacted>"));
+    }
+
+    #[test]
+    fn opencode_server_sends_audio_as_a_file_part() {
+        let session = json!({"id": "ses_9"}).to_string();
+        let answer = json!({"parts": [{"type": "text", "text": " hello there "}]}).to_string();
+        let mut p = opencode_server(vec![session, answer]).with_model("opencode", "gemini-3.8-flash");
+        assert_eq!(p.transcribe("QUJD").unwrap(), "hello there");
+        let (url, _, body) = &p.transport.seen[1];
+        assert_eq!(url, "http://127.0.0.1:9/session/ses_9/message");
+        let value: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(value["parts"][1]["type"], "file");
+        assert_eq!(value["parts"][1]["mime"], "audio/wav");
+        assert_eq!(value["parts"][1]["url"], "data:audio/wav;base64,QUJD");
+        assert_eq!(value["model"]["modelID"], "gemini-3.8-flash");
     }
 
     #[test]

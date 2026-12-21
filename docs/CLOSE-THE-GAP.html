@@ -26,8 +26,11 @@ I need the printed transcript.</div>
 <ol>
   <li>Run this, then speak right away:</li>
 </ol>
-<pre><code>B=/mnt/data/landfall-target/debug/landfall
-LANDFALL_PROVIDER=google LANDFALL_MODEL=gemini-3.8-flash $B voice</code><button data-copy>copy</button></pre>
+<pre><code>opencode serve --port 4097 &amp;
+B=/mnt/data/landfall-target/debug/landfall
+export LANDFALL_API=opencode-server LANDFALL_BASE_URL=http://127.0.0.1:4097
+export LANDFALL_OPENCODE_PROVIDER=opencode LANDFALL_OPENCODE_MODEL=gemini-3.8-flash
+$B voice</code><button data-copy>copy</button></pre>
 <p>It prints <code>listening for about three seconds...</code>, then the
 transcript. Nothing is stored.</p>
 
