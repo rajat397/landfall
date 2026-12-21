@@ -115,6 +115,48 @@
       "required": true,
       "check": "PATH=$HOME/.cargo/bin:$PATH DISPLAY=:0 cargo test -p landfall-platform --test window_live -- --ignored",
       "expect": "test result: ok"
+    },
+    {
+      "id": "voice-live-transcription",
+      "status": "pending",
+      "required": false,
+      "note": "needs the user to speak during capture; the provider must be up"
+    },
+    {
+      "id": "live-click-scroll-keys",
+      "status": "pending",
+      "required": false,
+      "note": "only typing was confirmed on the real desktop; clicks move the real pointer and need supervision"
+    },
+    {
+      "id": "wayland-private-mode",
+      "status": "pending",
+      "required": false,
+      "note": "the X11 sentinel proof exists; on Wayland the portal decides what is shared"
+    },
+    {
+      "id": "runtime-egress-capture",
+      "status": "pending",
+      "required": false,
+      "note": "the egress gate is static (where network code is), not packet capture of a running binary"
+    },
+    {
+      "id": "approval-popup-wayland",
+      "status": "pending",
+      "required": false,
+      "note": "the popup is X11-only because winit needs libxkbcommon-dev for Wayland"
+    },
+    {
+      "id": "release-tag-path",
+      "status": "pending",
+      "required": false,
+      "note": "the release workflow was tested via workflow_dispatch; the tag-triggered asset upload has not run"
+    },
+    {
+      "id": "apt-key-custody",
+      "status": "pending",
+      "required": false,
+      "note": "the signing key lives in ~/.gnupg; it needs a secure backup and a rotation plan"
     }
   ]
 }
