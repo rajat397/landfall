@@ -72,4 +72,4 @@ timestamp fields for the same reason.
 
 ## License
 
-Apache-2.0 (declared in `Cargo.toml`; `LICENSE` file pending).
+Apache-2.0 - see [LICENSE](LICENSE).
