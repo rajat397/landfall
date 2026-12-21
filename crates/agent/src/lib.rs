@@ -1,5 +1,6 @@
 //! The Landfall session supervisor.
 
+pub mod annotate;
 pub mod approval;
 pub mod approval_ui;
 pub mod audio;

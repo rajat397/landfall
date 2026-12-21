@@ -181,6 +181,25 @@ fn observe_is_refused_after_pause() {
 }
 
 #[test]
+fn observe_can_mark_a_region() {
+    use base64::Engine as _;
+    let mut s = server();
+    let r = call(
+        &mut s,
+        32,
+        "desktop_observe",
+        json!({"annotate": {"x": 0, "y": 0, "w": 2, "h": 2}}),
+    );
+    let content = r["result"]["content"].as_array().unwrap();
+    let image = content.iter().find(|p| p["type"] == "image").expect("an image part");
+    let data = base64::engine::general_purpose::STANDARD
+        .decode(image["data"].as_str().unwrap())
+        .unwrap();
+    let decoded = image::load_from_memory(&data).unwrap().to_rgba8();
+    assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
+}
+
+#[test]
 fn unknown_method_is_an_error() {
     let mut s = server();
     let r = request(&mut s, 11, "does/not/exist", json!({}));

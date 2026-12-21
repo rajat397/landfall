@@ -273,7 +273,18 @@ impl McpServer {
                     }));
                 }
                 match self.capture.next_frame_cancellable(&self.preempt) {
-                Ok(Some(frame)) => {
+                Ok(Some(mut frame)) => {
+                    // Optional region marker, drawn into the pixels the model sees.
+                    if let Some(note) = args.get("annotate") {
+                        let annotation = landfall_io::Annotation {
+                            x: note["x"].as_u64().unwrap_or(0) as u32,
+                            y: note["y"].as_u64().unwrap_or(0) as u32,
+                            w: note["w"].as_u64().unwrap_or(0) as u32,
+                            h: note["h"].as_u64().unwrap_or(0) as u32,
+                            text: String::new(),
+                        };
+                        crate::annotate::draw(&mut frame, &[annotation], [255, 0, 0, 255]);
+                    }
                     let png = match encode_png(&frame) {
                         Some(png) => png,
                         None => return Ok(tool_error("could not encode the frame as PNG")),
@@ -522,8 +533,20 @@ fn tool_definitions() -> Value {
                         empty_schema(),
                     ),
                     ToolName::Observe => (
-                        "Capture the next screen frame and return its metadata.",
-                        empty_schema(),
+                        "Capture the next screen frame as a PNG image, optionally marking a region.",
+                        json!({
+                            "type": "object",
+                            "properties": {"annotate": {
+                                "type": "object",
+                                "properties": {
+                                    "x": {"type": "integer"}, "y": {"type": "integer"},
+                                    "w": {"type": "integer"}, "h": {"type": "integer"}
+                                },
+                                "required": ["x", "y", "w", "h"],
+                                "additionalProperties": false
+                            }},
+                            "additionalProperties": false
+                        }),
                     ),
                     ToolName::Act => (
                         "Propose a batch of input actions. Each action passes the safety gate; the whole batch runs only if every action is allowed.",
