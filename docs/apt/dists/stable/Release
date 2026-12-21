@@ -1,24 +1,24 @@
 Architectures: amd64
 Codename: stable
 Components: main
-Date: Mon, 21 Dec 2026 18:05:47 +0000
+Date: Mon, 21 Dec 2026 18:12:18 +0000
 Description: Landfall apt repository
 Label: Landfall
 Origin: Landfall
 Suite: stable
 MD5Sum:
- acd5a294f443ae10c815da722d1950a5              177 Release
- dbbdc5cc54d64d36d3d61e87a36e3bcf              873 main/binary-amd64/Packages
- 9799767334cfa72c922636f2dcb6c4a4              609 main/binary-amd64/Packages.gz
+ 58a478fd868534b5933b40890c6dc86c              177 Release
+ 4db7d21a965f86606eab2c3b6d9b81b1              879 main/binary-amd64/Packages
+ 8b878481d3e4674896201841902a3e91              610 main/binary-amd64/Packages.gz
 SHA1:
- eb4dccee3f7a3705f13ec0ddaefe6115f46ca59c              177 Release
- 8445acfe15eb02f053058b2bd5d09064adc07be8              873 main/binary-amd64/Packages
- 26c14dba45aa1e69ac7a1bda9d88d78958324a34              609 main/binary-amd64/Packages.gz
+ 498f37abac90bcd18a573fc0ac821187f32367ca              177 Release
+ 5d96a6225bfe69c8d8133dd6c826c0ad7550d47b              879 main/binary-amd64/Packages
+ 986639de53d14e51276b89cdcf45006cf097396a              610 main/binary-amd64/Packages.gz
 SHA256:
- 93bd3df2505e2102f643f1594e4c8b9b4560fda704a9d70a4c614ea59941f2b1              177 Release
- 622cb28ee680ba2c6a96ead7c361f87b6189259dd101c632ad36f01db34370dd              873 main/binary-amd64/Packages
- 41b916fa261d8522b20289b9887f4aa4188214d106f9681b9b8900bc1be2ae79              609 main/binary-amd64/Packages.gz
+ 7258647d013433ad107b51a9ba29d1a3d3c1acc5c6773e20a030a4b7d67c060d              177 Release
+ 69c8f7f9922fb8c147a5624981cd1c1558e75c12085d26d6408bca24b6ed71b0              879 main/binary-amd64/Packages
+ dccdc4f701fbb14194b57e2f295bcf6d145bbdcf72ebd98b22490fc324c23344              610 main/binary-amd64/Packages.gz
 SHA512:
- 49359d5e764b419adb079b09af6261c84861cd9256cc9cb55a25f4a3e3458debae08410cfa4298e5f342bbd5886f85b7efa16a56404fc4cc158c09df781c3e5d              177 Release
- 836ceae1662444ad2fda76f1131be5ec734cd4cb305868d0efb9e458073f8ba8df78df03dbd8930c8efdcc25d4e9e9f7ab5c1108fa119d09b5b721c424d6d7f2              873 main/binary-amd64/Packages
- 198a3388fd701592fc015a9a3f25a54bbb5c8c1e66935c44163131e673cd8c8eed0f134c5be822a815a23b0f5b4bc6b1ff8362f9a94d330d19eb7dd0a7c0d2cc              609 main/binary-amd64/Packages.gz
+ 83d90d0f3bd71243226c9d0617604ee6b1c4d4ecce31f13ec8b9a5726ecd94350e11c91768b12179939aa28b5f0866b8dd2414c8f3b0a2445b92cb97840ebc2b              177 Release
+ eb4c3207862264f36937bf2066dc3f353957d7417e6546ba75c619db79acffc92bd8ed01f02e9af11ea2f8a3596a08b752973cf7048912e08a9de66a18d660af              879 main/binary-amd64/Packages
+ 266643b167f7f600d645b7777d2ef3c592933ff25ee053266006f6c11957c7b740cf7d3b7dc938387eec36402799cfdea293a3fa1669b4a157f34ac76560e950              610 main/binary-amd64/Packages.gz

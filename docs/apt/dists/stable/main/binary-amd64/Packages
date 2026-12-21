@@ -6,12 +6,12 @@ Section: utils
 Maintainer: Rajat Srivastava <rajat242003@gmail.com>
 Depends: libc6
 Recommends: pipewire, xdg-desktop-portal-gnome | xdg-desktop-portal
-Filename: /home/rajat/projects/landfall/docs/apt/pool/main/l/landfall/landfall_0.1.0_amd64.deb
-Size: 5032642
-MD5sum: d4ef078a58f64ffa406f738798af1847
-SHA1: 44914137f5572e58bf5b443b4ae4c3f79b1ff8ca
-SHA256: 92b0d4fb3849f9d4ab09b21c3bb82506d22051951c8a3c92e524dba417f21728
-SHA512: 233ec9d5b3bd7448699b2d4f81683eedb6b10cf0e8e7b6c0776d102989eace95537a79d3980fde300c8cd38d4fec26f70a6bc83ea379279eb349aa8ab242fde5
+Filename: /home/runner/work/landfall/landfall/docs/apt/pool/main/l/landfall/landfall_0.1.0_amd64.deb
+Size: 4993828
+MD5sum: da507424d3bc15d32aba77fa36d74aa4
+SHA1: aca1c3cf3a797fb4daaf2fa83c6fb5b510cf94de
+SHA256: 701d69d3168568e8be5944e2c11a4d1eaa7eed19ce9077272fee85b2695fe51b
+SHA512: 792a263944beb55d33f59ac9c5d6fa5bff85ea9529f214d0bc98a98cb8724ec52c5cd7c49d248b73747e07f6cb1e30190f6bfd601dafe6a7124d7924ab7d6f30
 Homepage: https://github.com/rajat397/landfall
 Description: Linux computer-use agent
  Landfall captures the screen, hears the user and injects input through
