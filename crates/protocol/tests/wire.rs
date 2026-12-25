@@ -26,6 +26,7 @@ fn core_actions_convert_round_trip() {
         Action::Key { key: Key::Enter, modifiers: Modifiers { ctrl: true, ..Modifiers::default() } },
         Action::Wait { ms: 50 },
         Action::OpenApp { name: "files".into() },
+        Action::OpenUrl { url: "https://example.com/x".into() },
     ];
     for action in actions {
         let dto = ActionDto::from(&action);

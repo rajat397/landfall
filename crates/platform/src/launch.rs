@@ -125,6 +125,37 @@ fn scan() -> Vec<DesktopEntry> {
     out
 }
 
+/// Only http(s) URLs may be opened: no file://, no shell tricks.
+pub fn valid_url(url: &str) -> bool {
+    let url = url.trim();
+    (url.starts_with("https://") || url.starts_with("http://"))
+        && url.len() > 8
+        && url.len() <= 4000
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+/// Open a URL in the default browser via xdg-open. Returns the opener's pid.
+pub fn open_url(url: &str) -> IoResult<u32> {
+    if !valid_url(url) {
+        return Err(IoError::Other(format!("refusing to open {url:?}")));
+    }
+    let mut launcher = Command::new("xdg-open");
+    launcher
+        .arg(url.trim())
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+    match launcher.spawn() {
+        Ok(mut child) => {
+            let pid = child.id();
+            let _ = child.try_wait();
+            Ok(pid)
+        }
+        Err(err) if err.kind() == std::io::ErrorKind::NotFound => Err(IoError::Unavailable),
+        Err(err) => Err(IoError::Other(err.to_string())),
+    }
+}
+
 /// Resolve and launch an application by name. Returns the launcher's pid.
 pub fn launch_app(name: &str) -> IoResult<u32> {
     if !valid_name(name) {
@@ -195,6 +226,17 @@ mod tests {
         assert_eq!(resolve("mail", &entries), None);
         assert_eq!(resolve("no-such-app", &entries), None);
         assert_eq!(resolve("  ", &entries), None);
+    }
+
+    #[test]
+    fn only_plain_http_urls_are_valid() {
+        assert!(valid_url("https://example.com/a?b=1"));
+        assert!(valid_url("http://127.0.0.1:4097/session"));
+        assert!(!valid_url("file:///etc/passwd"));
+        assert!(!valid_url("javascript:alert(1)"));
+        assert!(!valid_url("https://exa mple.com"));
+        assert!(!valid_url("-oProxyCommand=evil"));
+        assert!(!valid_url(""));
     }
 
     #[test]

@@ -116,6 +116,7 @@ pub enum ActionDto {
     Key { key: String, ctrl: bool, alt: bool, shift: bool, meta: bool },
     Wait { ms: u32 },
     OpenApp { name: String },
+    OpenUrl { url: String },
 }
 
 impl From<&Action> for ActionDto {
@@ -139,6 +140,7 @@ impl From<&Action> for ActionDto {
             },
             Action::Wait { ms } => ActionDto::Wait { ms },
             Action::OpenApp { name } => ActionDto::OpenApp { name },
+            Action::OpenUrl { url } => ActionDto::OpenUrl { url },
         }
     }
 }
@@ -163,6 +165,7 @@ impl ActionDto {
             },
             ActionDto::Wait { ms } => Action::Wait { ms },
             ActionDto::OpenApp { name } => Action::OpenApp { name },
+            ActionDto::OpenUrl { url } => Action::OpenUrl { url },
         })
     }
 }

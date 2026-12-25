@@ -15,18 +15,44 @@ use landfall_agent::approval_ui::{ApprovalUi, UiInput};
 use landfall_agent::supervisor::Decision;
 use landfall_core::action::{Action, Button};
 use landfall_core::policy::Policy;
+use landfall_protocol::ActionDto;
+use std::io::{IsTerminal, Read as _};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// How long a request stays open before it counts as denied.
 const APPROVAL_TIMEOUT: Duration = Duration::from_secs(60);
 
-fn main() -> eframe::Result<()> {
-    // A real caller would pass the request in; this demonstrates the surface.
+/// The request to show: piped JSON when stdin is not a terminal, else a demo.
+fn load_model() -> ApprovalUi {
+    if !std::io::stdin().is_terminal() {
+        let mut input = String::new();
+        if std::io::stdin().read_to_string(&mut input).is_ok() && !input.trim().is_empty() {
+            if let Ok(value) = serde_json::from_str::<serde_json::Value>(&input) {
+                let request_id = value["request_id"].as_u64().unwrap_or(0);
+                let actions: Vec<Action> = serde_json::from_value(value["actions"].clone())
+                    .map(|dtos: Vec<ActionDto>| {
+                        dtos.iter().filter_map(|d| d.to_core().ok()).collect()
+                    })
+                    .unwrap_or_default();
+                return ApprovalUi::new(request_id, actions).with_context(
+                    value["window"].as_str(),
+                    value["intent"].as_str(),
+                );
+            }
+        }
+    }
+    // No piped request: demonstrate the surface.
     let actions = vec![
         Action::Click { x: 100, y: 200, button: Button::Left, count: 1 },
         Action::Type { text: "hunter2".to_string() },
     ];
+    ApprovalUi::new(0, actions)
+        .with_context(Some("Firefox"), Some("fill in and submit the signup form"))
+}
+
+fn main() -> eframe::Result<()> {
+    let model = load_model();
     let decision: Arc<Mutex<Option<Decision>>> = Arc::new(Mutex::new(None));
     let shared = Arc::clone(&decision);
 
@@ -34,8 +60,6 @@ fn main() -> eframe::Result<()> {
         "Landfall - approval needed",
         eframe::NativeOptions::default(),
         Box::new(move |_cc| {
-            let model = ApprovalUi::new(0, actions)
-                .with_context(Some("Firefox"), Some("fill in and submit the signup form"));
             Ok(Box::new(App {
                 model,
                 decision: shared,

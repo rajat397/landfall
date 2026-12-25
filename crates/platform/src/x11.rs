@@ -302,6 +302,7 @@ impl Injector for X11 {
             }
             Action::Wait { ms } => std::thread::sleep(Duration::from_millis(u64::from(*ms))),
             Action::OpenApp { name } => { crate::launch::launch_app(name).map(|_| ())?; }
+            Action::OpenUrl { url } => { crate::launch::open_url(url).map(|_| ())?; }
         }
         self.conn.flush().map(|_| ()).map_err(other)
     }

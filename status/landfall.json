@@ -188,6 +188,27 @@
       "check": "cargo test -p landfall-platform --lib launch::",
       "expect": "test result: ok",
       "note": "resolve/parse/validate unit-tested; live: google-chrome launched (pid observed)"
+    },
+    {
+      "id": "fast-observe",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --test mcp observe_delivers_a_jpeg_image",
+      "expect": "test result: ok",
+      "note": "downscaled JPEG + 300ms frame cache + timeout pointer-nudge retry"
+    },
+    {
+      "id": "open-url",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-platform --lib launch::",
+      "expect": "test result: ok"
+    },
+    {
+      "id": "popup-approver-wired",
+      "status": "pending",
+      "required": false,
+      "note": "wired as default approver when the sibling binary exists; live click through a real request pending"
     }
   ]
 }

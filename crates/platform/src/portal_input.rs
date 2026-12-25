@@ -341,6 +341,7 @@ impl Injector for PortalInjector {
                 Ok(())
             }
             Action::OpenApp { name } => crate::launch::launch_app(name).map(|_| ()),
+            Action::OpenUrl { url } => crate::launch::open_url(url).map(|_| ()),
             Action::Move { x, y } => {
                 self.motion(*x, *y)?;
                 Ok(())

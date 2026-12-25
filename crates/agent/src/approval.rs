@@ -80,6 +80,14 @@ impl crate::mcp::Approver for TtyApprover {
     }
 }
 
+fn truncate(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
+        text.to_string()
+    } else {
+        format!("{}...", text.chars().take(max).collect::<String>())
+    }
+}
+
 fn risk_label(risk: Risk) -> &'static str {
     match risk {
         Risk::ReadOnly => "read-only",
@@ -106,6 +114,7 @@ fn describe(action: &Action) -> String {
         Action::Key { key, modifiers } => format!("press {}{}", modifier_prefix(*modifiers), key_name(*key)),
         Action::Wait { ms } => format!("wait {ms} ms"),
         Action::OpenApp { name } => format!("open app \"{name}\""),
+        Action::OpenUrl { url } => format!("open URL \"{}\"", truncate(url, 60)),
     }
 }
 

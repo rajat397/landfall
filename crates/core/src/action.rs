@@ -85,6 +85,7 @@ pub enum Action {
     Key { key: Key, modifiers: Modifiers },
     Wait { ms: u32 },
     OpenApp { name: String },
+    OpenUrl { url: String },
 }
 
 /// How much an action can change the user's machine.
@@ -117,7 +118,8 @@ pub fn classify(action: &Action, policy: &Policy) -> Risk {
         {
             Risk::Irreversible
         }
-        Action::Click { .. } | Action::Type { .. } | Action::Key { .. } | Action::OpenApp { .. } => {
+        Action::Click { .. } | Action::Type { .. } | Action::Key { .. } | Action::OpenApp { .. }
+        | Action::OpenUrl { .. } => {
             Risk::Mutating
         }
     }

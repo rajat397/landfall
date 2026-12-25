@@ -213,7 +213,7 @@ pub fn events_for(
             let _ = ms;
             return Ok(out);
         }
-        Action::OpenApp { .. } => return Err(IoError::Unavailable),
+        Action::OpenApp { .. } | Action::OpenUrl { .. } => return Err(IoError::Unavailable),
     }
     out.push(syn());
     Ok(out)
@@ -341,6 +341,9 @@ impl Injector for UinputInjector {
     fn apply(&mut self, action: &Action) -> IoResult<()> {
         if let Action::OpenApp { name } = action {
             return crate::launch::launch_app(name).map(|_| ());
+        }
+        if let Action::OpenUrl { url } = action {
+            return crate::launch::open_url(url).map(|_| ());
         }
         if let Action::Wait { ms } = action {
             std::thread::sleep(std::time::Duration::from_millis(u64::from(*ms)));

@@ -60,6 +60,9 @@ pub struct McpServer {
     preempt: Arc<AtomicBool>,
     /// Optional hash-chained record of what ran and how it was decided.
     audit: Option<AuditLog<Box<dyn Write + Send>>>,
+    /// Last captured frame and when. Reused for 300 ms so repeat observes in
+    /// one model turn do not each pay a capture + encode.
+    last_frame: Option<(Frame, std::time::Instant)>,
 }
 
 impl McpServer {
@@ -76,6 +79,7 @@ impl McpServer {
             approver,
             preempt: Arc::new(AtomicBool::new(false)),
             audit: None,
+            last_frame: None,
         }
     }
 
@@ -88,6 +92,34 @@ impl McpServer {
     /// The flag the takeover watcher raises on physical input.
     pub fn preempt_flag(&self) -> Arc<AtomicBool> {
         Arc::clone(&self.preempt)
+    }
+
+    /// Capture a frame, reusing a just-taken one. On a timeout (a settled
+    /// screen emits no damage frames) nudge the pointer 1px to force damage
+    /// and retry once.
+    fn grab_frame(&mut self) -> landfall_io::IoResult<Option<Frame>> {
+        if let Some((frame, taken)) = &self.last_frame {
+            if taken.elapsed() < std::time::Duration::from_millis(300) {
+                return Ok(Some(frame.clone()));
+            }
+        }
+        let result = self.capture.next_frame_cancellable(&self.preempt);
+        let result = match result {
+            Err(err) if err.to_string().contains("timed out") => {
+                if let Some((x, y)) = self.injector.pointer_position() {
+                    let _ = self.injector.apply(&Action::Move {
+                        x: (x.max(0) as u32).saturating_add(1),
+                        y: y.max(0) as u32,
+                    });
+                }
+                self.capture.next_frame_cancellable(&self.preempt)
+            }
+            other => other,
+        };
+        if let Ok(Some(frame)) = &result {
+            self.last_frame = Some((frame.clone(), std::time::Instant::now()));
+        }
+        result
     }
 
     fn record(&mut self, tool: &str, detail: &str, verdict: &str) {
@@ -177,7 +209,7 @@ impl McpServer {
         let _ = self.run_effects(started);
         let mut context = PlanContext { goal: goal.to_string(), ..PlanContext::default() };
         for _ in 0..max_steps {
-            let frame = match self.capture.next_frame_cancellable(&self.preempt) {
+            let frame = match self.grab_frame() {
                 Ok(Some(frame)) => frame,
                 Ok(None) => return Err("capture ended".to_string()),
                 Err(err) => return Err(format!("capture failed: {err}")),
@@ -393,7 +425,7 @@ impl McpServer {
                         "isError": true,
                     }));
                 }
-                match self.capture.next_frame_cancellable(&self.preempt) {
+                match self.grab_frame() {
                 Ok(Some(mut frame)) => {
                     // Explicit pointer state: where the injector last put the
                     // cursor, mapped into this frame's pixels. The cursor
@@ -433,9 +465,9 @@ impl McpServer {
                             crate::annotate::draw_crosshair(&mut frame, fx, fy, [255, 255, 0, 255], 24);
                         }
                     }
-                    let png = match encode_png(&frame) {
-                        Some(png) => png,
-                        None => return Ok(tool_error("could not encode the frame as PNG")),
+                    let jpeg = match encode_for_model(&frame) {
+                        Some(jpeg) => jpeg,
+                        None => return Ok(tool_error("could not encode the frame")),
                     };
                     let mut meta = json!({
                         "seq": frame.seq,
@@ -466,8 +498,8 @@ impl McpServer {
                     // The model needs the picture, not only its size.
                     let image = json!({
                         "type": "image",
-                        "data": base64::engine::general_purpose::STANDARD.encode(png),
-                        "mimeType": "image/png",
+                        "data": jpeg,
+                        "mimeType": "image/jpeg",
                     });
                     let mut content = vec![
                         serde_json::Value::Object([("type".to_string(), serde_json::json!("text")), ("text".to_string(), serde_json::json!(meta.to_string()))].into_iter().collect()),
@@ -519,6 +551,7 @@ impl McpServer {
             }
             match effect {
                 Effect::Inject(action) => {
+                    self.last_frame = None;
                     // Waiting is sliced so a preemption is noticed promptly.
                     if let Action::Wait { ms } = &action {
                         let mut left = u64::from(*ms);
@@ -721,7 +754,7 @@ fn tool_definitions() -> Value {
                         empty_schema(),
                     ),
                     ToolName::Observe => (
-                        "Capture the next screen frame as a PNG image, optionally marking a region.",
+                        "Capture the screen as a JPEG image (downscaled), optionally marking a region.",
                         json!({
                             "type": "object",
                             "properties": {"annotate": {

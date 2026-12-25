@@ -6,6 +6,11 @@
 //! and AgentID can wrap it for authorization and receipts.
 
 use landfall_agent::approval::TtyApprover;
+use landfall_agent::approval_ui::parse_popup_output;
+use landfall_agent::mcp::Approver;
+use landfall_agent::supervisor::Decision;
+use landfall_core::action::Action;
+use landfall_protocol::ActionDto;
 use landfall_agent::mcp::McpServer;
 use landfall_agent::planner::{AnthropicMessages, Gemini, OpenAiCompatible, OpenAiResponses, OpenCodeServer, PlanContext, Planner, Transport};
 use landfall_agent::supervisor::Supervisor;
@@ -315,6 +320,35 @@ fn run_open(name: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Ask the human in the popup window (the floating dialog). The request
+/// travels over the child's stdin, so the model never sees this channel, and
+/// any failure to run it means no approval.
+struct PopupApprover;
+
+impl Approver for PopupApprover {
+    fn ask(&mut self, request_id: u64, actions: &[Action]) -> Option<Decision> {
+        use std::io::Write as _;
+        let exe = std::env::current_exe().ok()?;
+        let popup = exe.parent()?.join("landfall-approval");
+        let payload = serde_json::json!({
+            "request_id": request_id,
+            "window": null,
+            "intent": null,
+            "actions": actions.iter().map(ActionDto::from).collect::<Vec<_>>(),
+        })
+        .to_string();
+        let mut child = std::process::Command::new(popup)
+            .stdin(std::process::Stdio::piped())
+            .stdout(std::process::Stdio::piped())
+            .stderr(std::process::Stdio::null())
+            .spawn()
+            .ok()?;
+        child.stdin.as_mut()?.write_all(payload.as_bytes()).ok()?;
+        let output = child.wait_with_output().ok()?;
+        parse_popup_output(&String::from_utf8_lossy(&output.stdout))
+    }
+}
+
 fn build_server() -> Result<McpServer, String> {
     let wayland = std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland");
     let (capture, injector): (Box<dyn Capture>, Box<dyn Injector>) = if wayland {
@@ -377,11 +411,25 @@ fn build_server() -> Result<McpServer, String> {
         .ok()
         .and_then(|value| value.parse().ok())
         .unwrap_or(0);
+    // The floating popup is the default human channel when its binary sits
+    // next to this one; LANDFALL_APPROVER=tty forces the terminal card.
+    let approver: Box<dyn Approver> = {
+        let want_tty = std::env::var("LANDFALL_APPROVER").as_deref() == Ok("tty");
+        let sibling = std::env::current_exe()
+            .ok()
+            .and_then(|exe| exe.parent().map(|d| d.join("landfall-approval").exists()))
+            .unwrap_or(false);
+        if want_tty || !sibling {
+            Box::new(TtyApprover)
+        } else {
+            Box::new(PopupApprover)
+        }
+    };
     let server = McpServer::new(
         Supervisor::new(Policy::default()).with_approvals(approvals),
         capture,
         injector,
-        Box::new(TtyApprover),
+        approver,
     );
     match landfall_platform::takeover::spawn(server.preempt_flag()) {
         Ok(count) => eprintln!("landfall: watching {count} input device(s) for user takeover"),

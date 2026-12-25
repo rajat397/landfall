@@ -29,6 +29,7 @@ fn sample_actions() -> Vec<Action> {
         nav_key(),
         shift_delete(),
         Action::OpenApp { name: "settings".to_string() },
+        Action::OpenUrl { url: "https://example.com".into() },
     ]
 }
 

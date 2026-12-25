@@ -5,7 +5,7 @@ use landfall_agent::planner::{PlanContext, PlanStep, Planner};
 use landfall_agent::supervisor::{Decision, Supervisor};
 use landfall_core::action::{Action, Button};
 use landfall_core::policy::Policy;
-use landfall_io::{FakeCapture, FakeInjector, Frame, IoError};
+use landfall_io::{Capture, FakeCapture, FakeInjector, Frame, Injector, IoError};
 use serde_json::{json, Value};
 
 fn server_with_capture(capture: FakeCapture, approver: FakeApprover) -> McpServer {
@@ -166,6 +166,85 @@ fn observe_reports_cursor_and_input_mapping() {
     assert!(meta["input_mapping"]["input_width"].is_number());
 }
 
+struct CountingCapture {
+    calls: std::sync::Arc<std::sync::atomic::AtomicUsize>,
+    frames: std::collections::VecDeque<Frame>,
+}
+
+impl Capture for CountingCapture {
+    fn next_frame(&mut self) -> landfall_io::IoResult<Option<Frame>> {
+        self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        Ok(self.frames.pop_front())
+    }
+}
+
+struct FlakyCapture {
+    calls: usize,
+}
+
+impl Capture for FlakyCapture {
+    fn next_frame(&mut self) -> landfall_io::IoResult<Option<Frame>> {
+        self.calls += 1;
+        if self.calls == 1 {
+            return Err(landfall_io::IoError::Other("capture timed out".into()));
+        }
+        Ok(Some(Frame { seq: 7, width: 2, height: 2, bytes: vec![0; 16], ts_ms: 0 }))
+    }
+}
+
+#[test]
+fn repeat_observe_within_300ms_reuses_the_frame() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let frames: std::collections::VecDeque<Frame> = (0..4)
+        .map(|i| Frame { seq: i, width: 2, height: 2, bytes: vec![0; 16], ts_ms: 0 })
+        .collect();
+    let mut s = McpServer::new(
+        Supervisor::new(Policy::default()),
+        Box::new(CountingCapture { calls: Arc::clone(&calls), frames }),
+        Box::new(FakeInjector::default()),
+        Box::new(FakeApprover::new(None)),
+    );
+    call(&mut s, 50, "desktop_observe", json!({}));
+    call(&mut s, 51, "desktop_observe", json!({}));
+    assert_eq!(calls.load(Ordering::SeqCst), 1, "second observe must reuse the cached frame");
+    // an injected action invalidates the cache
+    call(&mut s, 52, "desktop_session", json!({"command": "start"}));
+    call(&mut s, 53, "desktop_act", json!({"actions": [{"kind": "wait", "ms": 1}]}));
+    call(&mut s, 54, "desktop_observe", json!({}));
+    assert_eq!(calls.load(Ordering::SeqCst), 2, "observe after an action must recapture");
+}
+
+struct RecordingInjector {
+    taken: std::sync::Arc<std::sync::Mutex<Vec<Action>>>,
+}
+
+impl Injector for RecordingInjector {
+    fn apply(&mut self, action: &Action) -> landfall_io::IoResult<()> {
+        self.taken.lock().unwrap().push(action.clone());
+        Ok(())
+    }
+    fn pointer_position(&self) -> Option<(i32, i32)> {
+        Some((10, 10))
+    }
+}
+
+#[test]
+fn a_capture_timeout_nudges_the_pointer_and_retries() {
+    let taken = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let mut s = McpServer::new(
+        Supervisor::new(Policy::default()),
+        Box::new(FlakyCapture { calls: 0 }),
+        Box::new(RecordingInjector { taken: std::sync::Arc::clone(&taken) }),
+        Box::new(FakeApprover::new(None)),
+    );
+    let r = call(&mut s, 60, "desktop_observe", json!({}));
+    assert_eq!(r["result"]["isError"], false, "{r}");
+    let taken = taken.lock().unwrap();
+    assert!(taken.iter().any(|a| matches!(a, Action::Move { x: 11, y: 10 })), "{taken:?}");
+}
+
 #[test]
 fn observe_capture_error_is_flagged() {
     let mut s = server_with_capture(FakeCapture::failing(IoError::Unavailable), FakeApprover::new(None));
@@ -208,7 +287,8 @@ fn observe_can_mark_a_region() {
         .decode(image["data"].as_str().unwrap())
         .unwrap();
     let decoded = image::load_from_memory(&data).unwrap().to_rgba8();
-    assert_eq!(decoded.get_pixel(0, 0).0, [255, 0, 0, 255]);
+    let pixel = decoded.get_pixel(0, 0).0;
+    assert!(pixel[0] > 200 && pixel[1] < 80 && pixel[2] < 80, "marked pixel should be red: {pixel:?}");
 }
 
 #[test]
@@ -301,18 +381,17 @@ fn notifications_get_no_response() {
 }
 
 #[test]
-fn observe_delivers_a_real_png_image() {
+fn observe_delivers_a_jpeg_image() {
     use base64::Engine as _;
     let mut s = server();
     let r = call(&mut s, 20, "desktop_observe", json!({}));
     let content = r["result"]["content"].as_array().unwrap();
     let image = content.iter().find(|p| p["type"] == "image").expect("an image part");
-    assert_eq!(image["mimeType"], "image/png");
+    assert_eq!(image["mimeType"], "image/jpeg");
     let data = base64::engine::general_purpose::STANDARD
         .decode(image["data"].as_str().unwrap())
         .unwrap();
-    assert_eq!(&data[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
-    // It decodes as an image of the frame's size.
+    assert_eq!(&data[..2], &[0xff, 0xd8], "JPEG magic");
     let decoded = image::load_from_memory(&data).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (2, 2));
 }

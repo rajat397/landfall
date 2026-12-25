@@ -115,3 +115,14 @@ Landfall’s gate, audit, and safety model were never the problem. The problem w
   into every injector's `OpenApp` arm, so it stays behind the approval gate,
   and exposed as `landfall open <name>`. Live-verified: "Google Chrome"
   resolved to `google-chrome` and a Chrome process started.
+- **Speed fixes:** `desktop_observe` returns a downscaled JPEG (the model
+  never needed 1080p PNG), caches frames for 300 ms/invalidation on inject,
+  and on capture timeout nudges the pointer 1px to force damage and retries
+  once. `OpenUrl` is a semantic action (xdg-open, http/https only) so opening
+  a site is one gated action, not typed pixels. The approval popup is wired
+  as the default approver (`PopupApprover`): the real request goes to the
+  popup binary on stdin, the decision comes back on stdout, model-invisible;
+  TTY remains the fallback (`LANDFALL_APPROVER=tty`).
+- Still open: semantic DOM/AT-SPI reading (pixels remain the read path for
+  browsers), clipboard-paste exact text (no wl-copy/xclip on this host),
+  CursorMode::METADATA parsing.

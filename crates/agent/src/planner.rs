@@ -74,6 +74,7 @@ Each action is an object with a \"kind\":\n\
 {\"kind\":\"key\",\"key\":\"enter\",\"ctrl\":false,\"alt\":false,\"shift\":false,\"meta\":false}\n\
 {\"kind\":\"wait\",\"ms\":500}\n\
 {\"kind\":\"open_app\",\"name\":\"files\"}\n\
+{\"kind\":\"open_url\",\"url\":\"https://example.com\"}\n\
 Example reply: {\"step\":\"act\",\"actions\":[{\"kind\":\"type\",\"text\":\"landfall live test\"}]}";
 
 /// An OpenAI-compatible chat-completions adapter.

@@ -12,6 +12,8 @@ path = "src/main.rs"
 [dependencies]
 landfall-agent = { path = "../agent" }
 landfall-core = { path = "../core" }
+landfall-protocol = { path = "../protocol" }
+serde_json = "1"
 # X11 only on purpose: the Wayland backend of winit needs libxkbcommon-dev,
 # which this host does not have. The window renders through XWayland.
 eframe = { version = "0.31", default-features = false, features = ["default_fonts", "glow", "x11"] }

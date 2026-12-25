@@ -79,6 +79,15 @@ impl ApprovalUi {
     }
 }
 
+/// Parse the popup binary's stdout: `Approve`, `Deny`, anything else is None.
+pub fn parse_popup_output(text: &str) -> Option<Decision> {
+    match text.trim() {
+        "Approve" => Some(Decision::Approve),
+        "Deny" => Some(Decision::Deny),
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,6 +117,15 @@ mod tests {
         assert_eq!(ui.handle(UiInput::Edit(vec![Action::Wait { ms: 1 }])), None);
         assert_eq!(ui.actions(), &[Action::Wait { ms: 1 }]);
         assert_eq!(ui.handle(UiInput::Approve), Some(Decision::Approve));
+    }
+
+    #[test]
+    fn popup_output_parses_strictly() {
+        assert_eq!(parse_popup_output("Approve\n"), Some(Decision::Approve));
+        assert_eq!(parse_popup_output("Deny"), Some(Decision::Deny));
+        assert_eq!(parse_popup_output("NoDecision"), None);
+        assert_eq!(parse_popup_output(""), None);
+        assert_eq!(parse_popup_output("approve"), None);
     }
 
     #[test]

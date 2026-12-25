@@ -1673,6 +1673,8 @@ dependencies = [
  "eframe",
  "landfall-agent",
  "landfall-core",
+ "landfall-protocol",
+ "serde_json",
 ]
 
 [[package]]
@@ -1684,6 +1686,8 @@ dependencies = [
  "landfall-core",
  "landfall-io",
  "landfall-platform",
+ "landfall-protocol",
+ "serde_json",
  "ureq",
 ]
 

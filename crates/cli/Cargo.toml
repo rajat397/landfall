@@ -15,4 +15,6 @@ landfall-core = { path = "../core" }
 landfall-io = { path = "../io" }
 landfall-platform = { path = "../platform" }
 base64 = "0.22"
+serde_json = "1"
+landfall-protocol = { path = "../protocol" }
 ureq = "2"
