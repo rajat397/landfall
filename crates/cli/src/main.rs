@@ -31,6 +31,10 @@ fn main() -> ExitCode {
         Some("listen") => run_listen(),
         Some("overlay-demo") => run_overlay_demo(),
         Some("click-here") => run_click_here(),
+        Some("open") => match args.get(2) {
+            Some(name) => run_open(name),
+            None => Err("usage: landfall open <app name>".to_string()),
+        },
         Some("transcribe") => match args.get(2) {
             Some(path) => run_transcribe(path),
             None => Err("usage: landfall transcribe <file.wav>".to_string()),
@@ -175,7 +179,7 @@ fn planner() -> Result<Box<dyn Planner>, String> {
 fn run_plan(goal: &str) -> Result<(), String> {
     let mut planner = planner()?;
     let context = PlanContext { goal: goal.to_string(), ..PlanContext::default() };
-    let step = planner.next(&context)?;
+    let step = planner.next_with_retry(&context)?;
     println!("{step:?}");
     Ok(())
 }
@@ -304,15 +308,64 @@ fn run_click_here() -> Result<(), String> {
     Ok(())
 }
 
+/// Launch an application by desktop-entry name (your own terminal, ungated).
+fn run_open(name: &str) -> Result<(), String> {
+    let pid = landfall_platform::launch::launch_app(name).map_err(|e| format!("launch: {e}"))?;
+    println!("launched {name:?} (launcher pid {pid})");
+    Ok(())
+}
+
 fn build_server() -> Result<McpServer, String> {
     let wayland = std::env::var("XDG_SESSION_TYPE").as_deref() == Ok("wayland");
     let (capture, injector): (Box<dyn Capture>, Box<dyn Injector>) = if wayland {
-        let capture = WaylandCapture::connect().map_err(|e| format!("wayland capture: {e:?}"))?;
-        let (width, height) = capture.geometry();
-        let injector = UinputInjector::create(width, height).map_err(|e| {
-            format!("uinput injector: {e:?} (needs the udev rule and the input group)")
-        })?;
-        (Box::new(capture), Box::new(injector))
+        // One runtime for every portal client in this process: zbus
+        // connection tasks live on the first runtime that touches them,
+        // and a dropped runtime wedges later portal calls forever.
+        let runtime = landfall_platform::portal_input::shared_runtime()
+            .map_err(|e| format!("portal runtime: {e:?}"))?;
+        // Preferred: one combined session owns both the stream and the
+        // devices, which is the only shape where absolute motion is valid.
+        // Fall back to separate capture + devices-only input (relative
+        // motion), then to uinput, rather than failing to start.
+        match landfall_platform::portal_input::PortalInjector::connect_combined_on(runtime.clone()) {
+            Ok((portal, stream)) => {
+                eprintln!(
+                    "landfall: combined portal session (stream {} at logical {:?}, absolute motion)",
+                    stream.node, stream.position
+                );
+                let capture = WaylandCapture::from_stream(
+                    stream.node,
+                    stream.fd,
+                    stream.size.0,
+                    stream.size.1,
+                )
+                .map_err(|e| format!("wayland capture: {e:?}"))?;
+                (Box::new(capture), Box::new(portal) as Box<dyn landfall_io::Injector>)
+            }
+            Err(combined_err) => {
+                eprintln!("landfall: combined portal session unavailable ({combined_err:?}); using separate sessions");
+                let capture = WaylandCapture::connect_on(&runtime)
+                    .map_err(|e| format!("wayland capture: {e:?}"))?;
+                let (width, height) = capture.geometry();
+                // Portal input first: compositor-trusted, no kernel device or
+                // udev rule. uinput is the fallback for environments without a
+                // RemoteDesktop portal backend.
+                let injector: Box<dyn landfall_io::Injector> =
+                    match landfall_platform::portal_input::PortalInjector::connect_on(runtime.clone(), capture.stream_id(), width, height) {
+                        Ok(portal) => {
+                            eprintln!("landfall: input via RemoteDesktop portal (stream {})", capture.stream_id());
+                            Box::new(portal)
+                        }
+                        Err(e) => {
+                            eprintln!("landfall: portal input unavailable ({e:?}); falling back to uinput");
+                            Box::new(UinputInjector::create(width, height).map_err(|e| {
+                                format!("uinput injector: {e:?} (needs the udev rule and the input group)")
+                            })?)
+                        }
+                    };
+                (Box::new(capture), injector)
+            }
+        }
     } else {
         let capture = X11::connect().map_err(|e| format!("x11 capture: {e:?}"))?;
         let injector = X11::connect().map_err(|e| format!("x11 injector: {e:?}"))?;

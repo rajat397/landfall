@@ -29,8 +29,12 @@ I need the printed transcript.</div>
 <pre><code>opencode serve --port 4097 &amp;
 B=/mnt/data/landfall-target/debug/landfall
 export LANDFALL_API=opencode-server LANDFALL_BASE_URL=http://127.0.0.1:4097
-export LANDFALL_OPENCODE_PROVIDER=opencode LANDFALL_OPENCODE_MODEL=gemini-3.8-flash
+export LANDFALL_OPENCODE_PROVIDER=opencode LANDFALL_OPENCODE_MODEL=mimo-v2.6-flash-free
 $B voice</code><button data-copy>copy</button></pre>
+<p>Use <code>mimo-v2.6-flash-free</code>: it accepts audio and is free.
+<code>gemini-3.8-flash</code> on the gateway is billed and fails when the
+balance is empty. To test without speaking, transcribe a file:
+<code>$B transcribe file.wav</code>.</p>
 <p>It prints <code>listening for about three seconds...</code>, then the
 transcript. Nothing is stored.</p>
 

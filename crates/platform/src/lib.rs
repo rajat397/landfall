@@ -4,7 +4,9 @@
 //! Wayland/uinput backend joins X11 here once the udev rule is in place.
 
 pub mod audio;
+pub mod launch;
 pub mod overlay;
+pub mod portal_input;
 pub mod takeover;
 pub mod uinput;
 pub mod wayland;

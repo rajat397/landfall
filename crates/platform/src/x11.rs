@@ -253,6 +253,17 @@ impl Capture for X11 {
 }
 
 impl Injector for X11 {
+    /// Exact root-window pointer position from the server itself.
+    fn pointer_position(&self) -> Option<(i32, i32)> {
+        use x11rb::protocol::xproto::ConnectionExt as _;
+        let reply = self.conn.query_pointer(self.root).ok()?.reply().ok()?;
+        Some((reply.root_x.into(), reply.root_y.into()))
+    }
+
+    fn input_size(&self) -> (u32, u32) {
+        (u32::from(self.width), u32::from(self.height))
+    }
+
     fn apply(&mut self, action: &Action) -> IoResult<()> {
         match action {
             Action::Move { x, y } => self.motion(*x as i16, *y as i16)?,
@@ -290,9 +301,7 @@ impl Injector for X11 {
                 }
             }
             Action::Wait { ms } => std::thread::sleep(Duration::from_millis(u64::from(*ms))),
-            Action::OpenApp { .. } => {
-                return Err(IoError::Unavailable);
-            }
+            Action::OpenApp { name } => { crate::launch::launch_app(name).map(|_| ())?; }
         }
         self.conn.flush().map(|_| ()).map_err(other)
     }

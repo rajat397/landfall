@@ -9,7 +9,7 @@
 use crate::audit::AuditLog;
 use crate::planner::{PlanContext, PlanStep, Planner};
 use crate::supervisor::{Command, Decision, Effect, Event, Mode, Notice, Supervisor};
-use landfall_core::action::Action;
+use landfall_core::action::{Action, Button};
 use landfall_core::tools::ToolName;
 use base64::Engine as _;
 use landfall_io::{Capture, Frame, Injector};
@@ -190,7 +190,7 @@ impl McpServer {
             } else {
                 None
             };
-            let step = planner.next(&context)?;
+            let step = planner.next_with_retry(&context)?;
             eprintln!("landfall: step {step:?}");
             match step {
                 PlanStep::Act(actions) => {
@@ -248,7 +248,11 @@ impl McpServer {
                 };
                 let effects = self.supervisor.handle(Event::Command(command));
                 let results = self.run_effects(effects);
-                json!({"mode": mode_str(self.supervisor.mode()), "results": results})
+                let pointer = match self.injector.pointer_position() {
+                    Some((x, y)) => json!({"x": x, "y": y, "synced": true}),
+                    None => serde_json::Value::Null,
+                };
+                json!({"mode": mode_str(self.supervisor.mode()), "results": results, "pointer": pointer})
             }
             "desktop_act" => {
                 let actions = parse_actions(&args)?;
@@ -263,6 +267,123 @@ impl McpServer {
                 "notice": "approvals are handled by the user on the terminal, not over MCP",
                 "pending": self.supervisor.pending(),
             }),
+            "desktop_navigate" => {
+                // Calibration moves the real pointer: only in a running session.
+                match self.supervisor.mode() {
+                    Mode::Running => {}
+                    Mode::Idle => return Ok(tool_error("session not running; call desktop_session start first")),
+                    _ => return Ok(tool_error("session is not active; start desktop_session first")),
+                }
+                let tx = args["x"].as_i64().unwrap_or(0) as i32;
+                let ty = args["y"].as_i64().unwrap_or(0) as i32;
+                let tol = args.get("tolerance").and_then(Value::as_i64).unwrap_or(3).clamp(0, 500);
+                let max_iters = args.get("max_iters").and_then(Value::as_i64).unwrap_or(6).clamp(1, 12) as usize;
+                let then_click = args.get("then_click").and_then(Value::as_bool).unwrap_or(false);
+                let (iw, ih) = self.injector.input_size();
+                let mut before = match self.capture.next_frame_cancellable(&self.preempt) {
+                    Ok(Some(f)) => f,
+                    Ok(None) => return Ok(tool_error("capture stream ended")),
+                    Err(e) => return Ok(tool_error(&format!("capture failed: {e}"))),
+                };
+                let target_in = (tx, ty);
+                let mut commanded = target_in;
+                let mut attempts: Vec<Value> = Vec::new();
+                let mut prev: Option<((i32, i32), (i32, i32))> = None; // (commanded, detected) last iteration
+                let mut success = false;
+                let mut final_detected: Option<(i32, i32)> = None;
+                let mut clicked = false;
+                for i in 0..max_iters {
+                    if self.preempt.load(Ordering::SeqCst) {
+                        attempts.push(json!({"iteration": i + 1, "notice": "preempted by user takeover"}));
+                        break;
+                    }
+                    let effects = self.supervisor.handle(Event::Proposal(vec![Action::Move {
+                        x: commanded.0.max(0) as u32,
+                        y: commanded.1.max(0) as u32,
+                    }]));
+                    self.run_effects(effects);
+                    std::thread::sleep(std::time::Duration::from_millis(250));
+                    let after = match self.capture.next_frame_cancellable(&self.preempt) {
+                        Ok(Some(f)) => f,
+                        _ => break,
+                    };
+                    let (fw, fh) = (after.width as i32, after.height as i32);
+                    let to_frame = |(ix, iy): (i32, i32)| -> (i32, i32) {
+                        (
+                            if iw > 0 { ((ix.max(0) as i64 * fw as i64) / iw as i64) as i32 } else { ix },
+                            if ih > 0 { ((iy.max(0) as i64 * fh as i64) / ih as i64) as i32 } else { iy },
+                        )
+                    };
+                    let target_f = to_frame(target_in);
+                    let expected_f = to_frame(commanded);
+                    let detected = crate::navigate::detect_cursor(&before, &after, expected_f, 220);
+                    let mut entry = json!({
+                        "iteration": i + 1,
+                        "commanded": {"x": commanded.0, "y": commanded.1},
+                        "detected_frame": detected.map(|(x, y)| json!({"x": x, "y": y})).unwrap_or(Value::Null),
+                    });
+                    match detected {
+                        None => {
+                            entry["error"] = json!("cursor not detected in frame diff; pointer may be ignored by the compositor");
+                            attempts.push(entry);
+                            before = after;
+                            break;
+                        }
+                        Some(d) => {
+                            final_detected = Some(d);
+                            let errx = (target_f.0 - d.0) as f64;
+                            let erry = (target_f.1 - d.1) as f64;
+                            let dist = errx.hypot(erry).round() as i64;
+                            entry["error_px"] = json!(dist);
+                            let gain = match prev {
+                                Some((pc, pd)) => crate::navigate::secant_gain(pc, pd, expected_f, d),
+                                None => (1.0, 1.0),
+                            };
+                            entry["gain"] = json!({"x": gain.0, "y": gain.1});
+                            attempts.push(entry);
+                            before = after;
+                            if dist <= tol {
+                                success = true;
+                                break;
+                            }
+                            let next_f = crate::navigate::next_command_with_gain(expected_f, d, target_f, gain);
+                            prev = Some((expected_f, d));
+                            commanded = if iw > 0 && ih > 0 {
+                                (
+                                    ((next_f.0.max(0) as i64 * iw as i64) / fw.max(1) as i64) as i32,
+                                    ((next_f.1.max(0) as i64 * ih as i64) / fh.max(1) as i64) as i32,
+                                )
+                            } else {
+                                next_f
+                            };
+                        }
+                    }
+                }
+                if success && then_click {
+                    let effects = self.supervisor.handle(Event::Proposal(vec![Action::Click {
+                        x: commanded.0.max(0) as u32,
+                        y: commanded.1.max(0) as u32,
+                        button: Button::Left,
+                        count: 1,
+                    }]));
+                    self.run_effects(effects);
+                    clicked = true;
+                }
+                let nav = json!({
+                    "target": {"x": tx, "y": ty},
+                    "success": success,
+                    "tolerance_px": tol,
+                    "iterations": attempts,
+                    "final_detected_frame": final_detected.map(|(x, y)| json!({"x": x, "y": y})).unwrap_or(Value::Null),
+                    "final_commanded": {"x": commanded.0, "y": commanded.1},
+                    "clicked": clicked,
+                });
+                return Ok(json!({
+                    "content": [{"type": "text", "text": nav.to_string()}],
+                    "structuredContent": {"navigate": nav},
+                    "isError": !success,
+                }));
+            }
             "desktop_observe" => {
                 // A paused or stopped session must not keep watching the screen.
                 if matches!(self.supervisor.mode(), Mode::Paused | Mode::Stopped) {
@@ -274,6 +395,25 @@ impl McpServer {
                 }
                 match self.capture.next_frame_cancellable(&self.preempt) {
                 Ok(Some(mut frame)) => {
+                    // Explicit pointer state: where the injector last put the
+                    // cursor, mapped into this frame's pixels. The cursor
+                    // glyph itself is rendered into the frame (embedded
+                    // mode); these numbers mean a model never has to guess
+                    // its position by eyeballing the picture.
+                    let (iw, ih) = self.injector.input_size();
+                    let frame_cursor = self.injector.pointer_position().map(|(ix, iy)| {
+                        let fx = if iw > 0 {
+                            ((ix.max(0) as u32).saturating_mul(frame.width) / iw).min(frame.width.saturating_sub(1))
+                        } else {
+                            ix.max(0) as u32
+                        };
+                        let fy = if ih > 0 {
+                            ((iy.max(0) as u32).saturating_mul(frame.height) / ih).min(frame.height.saturating_sub(1))
+                        } else {
+                            iy.max(0) as u32
+                        };
+                        (ix, iy, fx, fy)
+                    });
                     // Optional region marker, drawn into the pixels the model sees.
                     if let Some(note) = args.get("annotate") {
                         let annotation = landfall_io::Annotation {
@@ -283,18 +423,45 @@ impl McpServer {
                             h: note["h"].as_u64().unwrap_or(0) as u32,
                             text: String::new(),
                         };
+                        // Annotated frames also carry a 100px ruler and a
+                        // crosshair at the known cursor position, so target
+                        // coordinates can be read straight off the pixels.
+                        // Ruler first: the caller's region stays on top.
+                        crate::annotate::draw_ruler(&mut frame, [255, 255, 0, 255]);
                         crate::annotate::draw(&mut frame, &[annotation], [255, 0, 0, 255]);
+                        if let Some((_, _, fx, fy)) = frame_cursor {
+                            crate::annotate::draw_crosshair(&mut frame, fx, fy, [255, 255, 0, 255], 24);
+                        }
                     }
                     let png = match encode_png(&frame) {
                         Some(png) => png,
                         None => return Ok(tool_error("could not encode the frame as PNG")),
                     };
-                    let meta = json!({
+                    let mut meta = json!({
                         "seq": frame.seq,
                         "width": frame.width,
                         "height": frame.height,
                         "ts_ms": frame.ts_ms,
                         "bytes_len": frame.bytes.len(),
+                    });
+                    meta["cursor"] = match frame_cursor {
+                        Some((ix, iy, fx, fy)) => json!({
+                            "x": ix, "y": iy, "frame_x": fx, "frame_y": fy,
+                            "synced": true, "rendered": "embedded-in-frame",
+                            "shape": "see-cursor-crop",
+                        }),
+                        None => json!({
+                            "x": null, "y": null, "synced": false,
+                            "rendered": "embedded-in-frame", "shape": "unknown",
+                        }),
+                    };
+                    meta["input_mapping"] = json!({
+                        "input_width": iw,
+                        "input_height": ih,
+                        "frame_width": frame.width,
+                        "frame_height": frame.height,
+                        "scale_x": if iw > 0 { bearer(frame.width as f64 / iw as f64) } else { serde_json::Value::Null },
+                        "scale_y": if ih > 0 { bearer(frame.height as f64 / ih as f64) } else { serde_json::Value::Null },
                     });
                     // The model needs the picture, not only its size.
                     let image = json!({
@@ -302,11 +469,28 @@ impl McpServer {
                         "data": base64::engine::general_purpose::STANDARD.encode(png),
                         "mimeType": "image/png",
                     });
+                    let mut content = vec![
+                        serde_json::Value::Object([("type".to_string(), serde_json::json!("text")), ("text".to_string(), serde_json::json!(meta.to_string()))].into_iter().collect()),
+                        image,
+                    ];
+                    // Enlarged cursor close-up: the exact glyph (arrow, hand,
+                    // text, ...) at the reported position, so hover/click
+                    // state is explicit instead of inferred from full-frame
+                    // pixels at reading size.
+                    if let Some((_, _, fx, fy)) = frame_cursor {
+                        if let Some(crop) = crate::annotate::crop(&frame, fx, fy, 96, 4) {
+                            if let Some(crop_png) = encode_png(&crop) {
+                                content.push(json!({"type": "text", "text": format!("cursor crop: 96x96 frame pixels around ({fx},{fy}), scaled 4x, nearest-neighbour")}));
+                                content.push(json!({
+                                    "type": "image",
+                                    "data": base64::engine::general_purpose::STANDARD.encode(crop_png),
+                                    "mimeType": "image/png",
+                                }));
+                            }
+                        }
+                    }
                     return Ok(json!({
-                        "content": [
-                            {"type": "text", "text": meta.to_string()},
-                            image,
-                        ],
+                        "content": content,
                         "structuredContent": meta,
                         "isError": false,
                     }));
@@ -405,6 +589,10 @@ fn tool_error(message: &str) -> Value {
         "structuredContent": {"error": message},
         "isError": true,
     })
+}
+
+fn bearer(v: f64) -> serde_json::Value {
+    serde_json::json!(v)
 }
 
 /// Encode a captured frame as PNG. Frames are RGBA, four bytes per pixel.
@@ -545,6 +733,21 @@ fn tool_definitions() -> Value {
                                 "required": ["x", "y", "w", "h"],
                                 "additionalProperties": false
                             }},
+                            "additionalProperties": false
+                        }),
+                    ),
+                    ToolName::Navigate => (
+                        "Closed-loop pointer navigation: move to (x,y) in input coordinates, measure the rendered cursor from frame pixels, correct, and repeat until within tolerance. Optionally click on arrival. Fails honestly when the pointer does not move.",
+                        json!({
+                            "type": "object",
+                            "properties": {
+                                "x": {"type": "integer"},
+                                "y": {"type": "integer"},
+                                "tolerance": {"type": "integer"},
+                                "max_iters": {"type": "integer"},
+                                "then_click": {"type": "boolean"}
+                            },
+                            "required": ["x", "y"],
                             "additionalProperties": false
                         }),
                     ),

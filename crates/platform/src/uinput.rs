@@ -1,14 +1,17 @@
 //! Wayland-capable injection through `/dev/uinput`.
 //!
-//! A virtual absolute pointer plus keyboard is created once; actions are
-//! translated to input events and emitted. This works for both Wayland and X11
+//! A virtual relative pointer plus keyboard is created once; actions are
+//! translated to input events and emitted. Wayland/libinput ignores
+//! ABS-only mouse motion, so Move/Click emit REL deltas: the first
+//! positioning action slams the pointer to the (0,0) corner (clamped by
+//! the compositor), after which the tracked position is known exactly. This works for both Wayland and X11
 //! clients because it sits below the display server.
 //!
 //! Text typing needs a keyboard-layout table and is not implemented yet;
 //! `Type` and character keys return an error rather than typing the wrong thing.
 
 use evdev::uinput::VirtualDevice;
-use evdev::{AbsInfo, AbsoluteAxisCode, AttributeSet, EventType, InputEvent, KeyCode, RelativeAxisCode, SynchronizationCode, UinputAbsSetup};
+use evdev::{AttributeSet, EventType, InputEvent, KeyCode, RelativeAxisCode, SynchronizationCode};
 use landfall_core::action::{Action, Button, Key as KeyAction, Modifiers};
 use landfall_io::{Injector, IoError, IoResult};
 
@@ -16,6 +19,10 @@ pub struct UinputInjector {
     device: VirtualDevice,
     width: u32,
     height: u32,
+    /// Last commanded pointer position; meaningful only once `synced`.
+    pos: (i32, i32),
+    /// True after the corner-slam has made `pos` match the real pointer.
+    synced: bool,
 }
 
 impl UinputInjector {
@@ -58,11 +65,10 @@ impl UinputInjector {
         keys.insert(KeyCode::KEY_TAB);
 
         let mut rel = AttributeSet::<RelativeAxisCode>::new();
+        rel.insert(RelativeAxisCode::REL_X);
+        rel.insert(RelativeAxisCode::REL_Y);
         rel.insert(RelativeAxisCode::REL_WHEEL);
         rel.insert(RelativeAxisCode::REL_HWHEEL);
-
-        let x_axis = UinputAbsSetup::new(AbsoluteAxisCode::ABS_X, AbsInfo::new(0, 0, width as i32, 0, 0, 0));
-        let y_axis = UinputAbsSetup::new(AbsoluteAxisCode::ABS_Y, AbsInfo::new(0, 0, height as i32, 0, 0, 0));
 
         let device = VirtualDevice::builder()
             .map_err(other)?
@@ -71,14 +77,10 @@ impl UinputInjector {
             .map_err(other)?
             .with_relative_axes(&rel)
             .map_err(other)?
-            .with_absolute_axis(&x_axis)
-            .map_err(other)?
-            .with_absolute_axis(&y_axis)
-            .map_err(other)?
             .build()
             .map_err(other)?;
 
-        Ok(Self { device, width, height })
+        Ok(Self { device, width, height, pos: (0, 0), synced: false })
     }
 
     /// Press and release the left button at the pointer's current position,
@@ -148,16 +150,33 @@ fn modifier_events(modifiers: Modifiers, down: bool) -> Vec<InputEvent> {
 /// The event sequence for one action, ending in SYN_REPORT.
 ///
 /// Pure, so it is tested without touching `/dev/uinput`.
-pub fn events_for(action: &Action, width: u32, height: u32) -> IoResult<Vec<InputEvent>> {
+pub fn events_for(
+    action: &Action,
+    width: u32,
+    height: u32,
+    cur: &mut (i32, i32),
+    synced: &mut bool,
+) -> IoResult<Vec<InputEvent>> {
     let mut out = Vec::new();
-    match action {
-        Action::Move { x, y } => {
-            out.push(InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_X.0, clamp(*x, width)));
-            out.push(InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_Y.0, clamp(*y, height)));
+    // Relative positioning needs a known origin: slam to the corner first
+    // (the compositor clamps), then every delta below is exact.
+    fn goto(out: &mut Vec<InputEvent>, x: u32, y: u32, width: u32, height: u32, cur: &mut (i32, i32), synced: &mut bool) {
+        let (tx, ty) = (clamp(x, width), clamp(y, height));
+        if !*synced {
+            out.push(InputEvent::new(EventType::RELATIVE.0, RelativeAxisCode::REL_X.0, -100000));
+            out.push(InputEvent::new(EventType::RELATIVE.0, RelativeAxisCode::REL_Y.0, -100000));
+            out.push(syn());
+            *cur = (0, 0);
+            *synced = true;
         }
+        out.push(InputEvent::new(EventType::RELATIVE.0, RelativeAxisCode::REL_X.0, tx - cur.0));
+        out.push(InputEvent::new(EventType::RELATIVE.0, RelativeAxisCode::REL_Y.0, ty - cur.1));
+        *cur = (tx, ty);
+    }
+    match action {
+        Action::Move { x, y } => goto(&mut out, *x, *y, width, height, cur, synced),
         Action::Click { x, y, button: b, count } => {
-            out.push(InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_X.0, clamp(*x, width)));
-            out.push(InputEvent::new(EventType::ABSOLUTE.0, AbsoluteAxisCode::ABS_Y.0, clamp(*y, height)));
+            goto(&mut out, *x, *y, width, height, cur, synced);
             for _ in 0..(*count).max(1) {
                 out.push(key_event(button(*b), true));
                 out.push(key_event(button(*b), false));
@@ -309,12 +328,25 @@ fn clamp(value: u32, max: u32) -> i32 {
 }
 
 impl Injector for UinputInjector {
+    /// Commanded position, only once the corner-slam has synced it to the
+    /// real pointer. Before that, reporting coordinates would be guessing.
+    fn pointer_position(&self) -> Option<(i32, i32)> {
+        self.synced.then_some(self.pos)
+    }
+
+    fn input_size(&self) -> (u32, u32) {
+        (self.width, self.height)
+    }
+
     fn apply(&mut self, action: &Action) -> IoResult<()> {
+        if let Action::OpenApp { name } = action {
+            return crate::launch::launch_app(name).map(|_| ());
+        }
         if let Action::Wait { ms } = action {
             std::thread::sleep(std::time::Duration::from_millis(u64::from(*ms)));
             return Ok(());
         }
-        let events = events_for(action, self.width, self.height)?;
+        let events = events_for(action, self.width, self.height, &mut self.pos, &mut self.synced)?;
         self.device.emit(&events).map_err(other)
     }
 }
@@ -328,20 +360,47 @@ mod tests {
     use super::*;
 
     #[test]
-    fn move_clamps_to_the_screen_and_syncs() {
-        let events = events_for(&Action::Move { x: 5000, y: 10 }, 1920, 1080).unwrap();
-        assert_eq!(events.len(), 3);
-        assert_eq!(events[0].value(), 1919);
-        assert_eq!(events[1].value(), 10);
+    fn first_move_slams_to_corner_then_relative_delta() {
+        let (mut pos, mut synced) = ((0, 0), false);
+        let events = events_for(&Action::Move { x: 5000, y: 10 }, 1920, 1080, &mut pos, &mut synced).unwrap();
+        // Corner-slam frame: relative motion the compositor clamps to (0,0),
+        // which makes the assumed position true regardless of where the
+        // physical pointer was resting.
+        assert_eq!(events[0].code(), RelativeAxisCode::REL_X.0);
+        assert_eq!(events[0].value(), -100000);
+        assert_eq!(events[1].code(), RelativeAxisCode::REL_Y.0);
+        assert_eq!(events[1].value(), -100000);
         assert_eq!(events[2].code(), SynchronizationCode::SYN_REPORT.0);
+        // Then a clamped relative delta from (0,0) to the target.
+        assert_eq!(events[3].code(), RelativeAxisCode::REL_X.0);
+        assert_eq!(events[3].value(), 1919);
+        assert_eq!(events[4].code(), RelativeAxisCode::REL_Y.0);
+        assert_eq!(events[4].value(), 10);
+        assert_eq!(pos, (1919, 10));
+        assert!(synced);
+    }
+
+    #[test]
+    fn later_moves_are_deltas_from_the_last_target() {
+        let (mut pos, mut synced) = ((1919, 10), true);
+        let events = events_for(&Action::Move { x: 1, y: 2 }, 1920, 1080, &mut pos, &mut synced).unwrap();
+        assert_eq!(events[0].code(), RelativeAxisCode::REL_X.0);
+        assert_eq!(events[0].value(), 1 - 1919);
+        assert_eq!(events[1].code(), RelativeAxisCode::REL_Y.0);
+        assert_eq!(events[1].value(), 2 - 10);
+        assert_eq!(events[2].code(), SynchronizationCode::SYN_REPORT.0);
+        assert_eq!(pos, (1, 2));
     }
 
     #[test]
     fn click_emits_press_release() {
+        let (mut pos, mut synced) = ((0, 0), false);
         let events = events_for(
             &Action::Click { x: 1, y: 2, button: Button::Right, count: 2 },
             100,
             100,
+            &mut pos,
+            &mut synced,
         )
         .unwrap();
         let presses: Vec<i32> = events
@@ -350,11 +409,13 @@ mod tests {
             .map(|e| e.value())
             .collect();
         assert_eq!(presses, [1, 0, 1, 0]);
+        assert_eq!(pos, (1, 2));
     }
 
     #[test]
     fn scroll_uses_wheel_axes() {
-        let events = events_for(&Action::Scroll { x: 0, y: 0, dx: -2, dy: 3 }, 100, 100).unwrap();
+        let (mut pos, mut synced) = ((0, 0), true);
+        let events = events_for(&Action::Scroll { x: 0, y: 0, dx: -2, dy: 3 }, 100, 100, &mut pos, &mut synced).unwrap();
         assert_eq!(events[0].code(), RelativeAxisCode::REL_WHEEL.0);
         assert_eq!(events[0].value(), 3);
         assert_eq!(events[1].code(), RelativeAxisCode::REL_HWHEEL.0);
@@ -363,10 +424,13 @@ mod tests {
 
     #[test]
     fn modifiers_wrap_the_key() {
+        let (mut pos, mut synced) = ((0, 0), true);
         let events = events_for(
             &Action::Key { key: KeyAction::Enter, modifiers: Modifiers { ctrl: true, ..Modifiers::default() } },
             100,
             100,
+            &mut pos,
+            &mut synced,
         )
         .unwrap();
         let codes: Vec<u16> = events.iter().map(|e| e.code()).collect();
@@ -378,21 +442,21 @@ mod tests {
 
     #[test]
     fn ascii_typing_maps_to_a_us_layout() {
-        let events = events_for(&Action::Type { text: "Hi!".into() }, 100, 100).unwrap();
+        let (mut pos, mut synced) = ((0, 0), true);
+        let events = events_for(&Action::Type { text: "Hi!".into() }, 100, 100, &mut pos, &mut synced).unwrap();
         let codes: Vec<u16> = events.iter().map(|e| e.code()).collect();
-        // One SYN per character: "H" = shift,H,H,shift,SYN; "i" = I,I,SYN;
-        // "!" = shift,1,1,shift,SYN; then the action's final SYN.
         assert_eq!(codes[0], KeyCode::KEY_LEFTSHIFT.0);
         assert_eq!(codes[1], KeyCode::KEY_H.0);
         assert_eq!(codes[3], KeyCode::KEY_LEFTSHIFT.0);
         assert_eq!(codes[5], KeyCode::KEY_I.0);
         assert_eq!(codes[8], KeyCode::KEY_LEFTSHIFT.0);
         assert_eq!(codes[9], KeyCode::KEY_1.0);
-        assert_eq!(codes[13], 0); // SYN_REPORT at the end of the action
+        assert_eq!(codes[13], 0);
     }
 
     #[test]
     fn unsupported_characters_fail_closed() {
-        assert!(events_for(&Action::Type { text: "é".into() }, 100, 100).is_err());
+        let (mut pos, mut synced) = ((0, 0), true);
+        assert!(events_for(&Action::Type { text: "\u{e9}".into() }, 100, 100, &mut pos, &mut synced).is_err());
     }
 }

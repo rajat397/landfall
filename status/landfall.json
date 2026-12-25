@@ -126,7 +126,7 @@
       "id": "live-click-scroll-keys",
       "status": "pending",
       "required": false,
-      "note": "only typing was confirmed on the real desktop; clicks move the real pointer and need supervision"
+      "note": "Combined RD+ScreenCast session: absolute motion live-verified (portal_live). App launching live-verified (Google Chrome opened via gtk-launch). Clicks/scroll/keysym-typing reachability on GNOME 42 still pending live confirmation."
     },
     {
       "id": "wayland-private-mode",
@@ -157,6 +157,37 @@
       "status": "pending",
       "required": false,
       "note": "the signing key lives in ~/.gnupg; it needs a secure backup and a rotation plan"
+    },
+    {
+      "id": "explicit-cursor-observe",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent -p landfall-platform",
+      "expect": "test result: ok",
+      "note": "desktop_observe reports cursor meta + input_mapping, annotated ruler/crosshair, 4x cursor crop; desktop_act reports pointer. Live-verified meta/annotated frames; crop often empty at commanded coords when compositor ignores pointer."
+    },
+    {
+      "id": "byok-planner-robustness",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent --lib planner::",
+      "expect": "test result: ok",
+      "note": "Balanced-brace extract_json + next_with_retry (history feedback, 2 retries) wired into plan + server run. Live: landfall plan via FreeLLMAPI Anthropic adapter returned Act([Click]) 2026-12-25."
+    },
+    {
+      "id": "combined-portal-session",
+      "status": "done",
+      "required": true,
+      "check": "PATH=$HOME/.cargo/bin:$PATH cargo test -p landfall-platform --test portal_live -- --ignored",
+      "expect": "test result: ok"
+    },
+    {
+      "id": "app-launch",
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-platform --lib launch::",
+      "expect": "test result: ok",
+      "note": "resolve/parse/validate unit-tested; live: google-chrome launched (pid observed)"
     }
   ]
 }

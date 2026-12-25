@@ -28,6 +28,28 @@ pub enum PlanStep {
 
 pub trait Planner {
     fn next(&mut self, context: &PlanContext) -> Result<PlanStep, String>;
+
+    /// `next` with parse-failure recovery: on error, append the error to
+    /// the history the model sees and ask again (twice). Free/weak models
+    /// regularly wrap or break the JSON contract; one bad reply must not
+    /// kill a run. Transport errors are NOT retried blindly beyond this —
+    /// they return through the same path once, which is still bounded.
+    fn next_with_retry(&mut self, context: &PlanContext) -> Result<PlanStep, String> {
+        let mut ctx = context.clone();
+        let mut result = self.next(&ctx);
+        for _ in 0..2 {
+            match &result {
+                Ok(step) => return Ok(step.clone()),
+                Err(err) => {
+                    ctx.history.push(format!(
+                        "Your previous reply could not be used: {err}. Reply with exactly one JSON object and nothing else."
+                    ));
+                    result = self.next(&ctx);
+                }
+            }
+        }
+        result
+    }
 }
 
 /// One HTTP POST. Implemented for a real client in the binary, faked in tests.
@@ -145,9 +167,37 @@ fn user_text(context: &PlanContext) -> String {
 /// The first `{...}` span in `text`, for models that wrap JSON in prose or a
 /// markdown fence.
 fn extract_json(text: &str) -> Option<&str> {
+    // Balanced-brace scan from the first '{', string/escape aware. The
+    // naive first-'{'..last-'}' span breaks whenever the model adds a
+    // sentence containing braces after its JSON object.
     let start = text.find('{')?;
-    let end = text.rfind('}')?;
-    (end > start).then(|| &text[start..=end])
+    let mut depth: i32 = 0;
+    let mut in_str = false;
+    let mut esc = false;
+    for (i, c) in text[start..].char_indices() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '{' => depth += 1,
+            '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(&text[start..start + i + 1]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
 }
 
 /// Shared by every adapter: the model's text must contain one step object.
@@ -949,5 +999,48 @@ mod tests {
         assert!(OpenCodeServer::<ScriptedTransport>::parse_response(&empty).is_err());
         let mut p = opencode_server(vec![json!({}).to_string()]);
         assert!(p.next(&context()).is_err(), "a session without an id must error");
+    }
+
+    #[test]
+    fn parse_step_text_ignores_trailing_brace_prose() {
+        let t = "{\"step\":\"ask\",\"text\":\"hi\"} (see {notes})";
+        assert_eq!(parse_step_text(t).unwrap(), PlanStep::Ask("hi".into()));
+    }
+
+    #[test]
+    fn parse_step_text_handles_braces_inside_strings() {
+        let t = "{\"step\":\"done\",\"text\":\"a {b} c\"}";
+        assert_eq!(parse_step_text(t).unwrap(), PlanStep::Done("a {b} c".into()));
+    }
+
+    struct SeqTransport {
+        responses: std::collections::VecDeque<String>,
+        seen: usize,
+    }
+
+    impl Transport for SeqTransport {
+        fn post_json(
+            &mut self,
+            _url: &str,
+            _headers: &[(String, String)],
+            _body: &str,
+        ) -> Result<String, String> {
+            self.seen += 1;
+            Ok(self.responses.pop_front().unwrap_or_default())
+        }
+    }
+
+    #[test]
+    fn anthropic_retry_recovers_from_unparseable_reply() {
+        let bad = "{\"content\":[{\"type\":\"text\",\"text\":\"sure! {{{ not json\"}]}";
+        let good = "{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"step\\\":\\\"done\\\",\\\"text\\\":\\\"ok\\\"}\"}]}";
+        let seq = SeqTransport {
+            responses: [bad.to_string(), good.to_string()].into_iter().collect(),
+            seen: 0,
+        };
+        let mut p = AnthropicMessages::new(seq, "https://a.test/v1", "m", "k");
+        let step = p.next_with_retry(&context()).unwrap();
+        assert_eq!(step, PlanStep::Done("ok".into()));
+        assert_eq!(p.transport.seen, 2);
     }
 }

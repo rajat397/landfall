@@ -14,7 +14,7 @@ fn catalog_is_exact_and_unique() {
     let names: Vec<&str> = ToolName::ALL.iter().map(|t| t.as_str()).collect();
     assert_eq!(
         names,
-        ["desktop_status", "desktop_observe", "desktop_act", "desktop_approve", "desktop_session"]
+        ["desktop_status", "desktop_observe", "desktop_navigate", "desktop_act", "desktop_approve", "desktop_session"]
     );
     let mut sorted = names.clone();
     sorted.sort_unstable();
@@ -23,9 +23,9 @@ fn catalog_is_exact_and_unique() {
 }
 
 #[test]
-fn only_act_injects_input() {
+fn only_act_and_navigate_inject_input() {
     for tool in ToolName::ALL {
-        if tool == ToolName::Act {
+        if tool == ToolName::Act || tool == ToolName::Navigate {
             assert_eq!(tool.side_effect(), SideEffect::Input);
         } else {
             assert_ne!(tool.side_effect(), SideEffect::Input);

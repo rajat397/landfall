@@ -8,7 +8,7 @@ description = "Real OS backends for Landfall (X11 first)."
 [dependencies]
 landfall-core = { path = "../core" }
 landfall-io = { path = "../io" }
-ashpd = { version = "0.14", features = ["screencast"] }
+ashpd = { version = "0.14", features = ["screencast", "remote_desktop"] }
 evdev = "0.13"
 gstreamer = "0.22"
 gstreamer-app = "0.22"

@@ -12,6 +12,7 @@ use crate::policy::{decide, Policy, SessionState, Verdict};
 pub enum ToolName {
     Status,
     Observe,
+    Navigate,
     Act,
     Approve,
     Session,
@@ -31,13 +32,14 @@ pub enum SideEffect {
 }
 
 impl ToolName {
-    pub const ALL: [ToolName; 5] =
-        [ToolName::Status, ToolName::Observe, ToolName::Act, ToolName::Approve, ToolName::Session];
+    pub const ALL: [ToolName; 6] =
+        [ToolName::Status, ToolName::Observe, ToolName::Navigate, ToolName::Act, ToolName::Approve, ToolName::Session];
 
     pub fn as_str(self) -> &'static str {
         match self {
             ToolName::Status => "desktop_status",
             ToolName::Observe => "desktop_observe",
+            ToolName::Navigate => "desktop_navigate",
             ToolName::Act => "desktop_act",
             ToolName::Approve => "desktop_approve",
             ToolName::Session => "desktop_session",
@@ -48,7 +50,7 @@ impl ToolName {
         match self {
             ToolName::Status | ToolName::Approve => SideEffect::None,
             ToolName::Observe => SideEffect::Capture,
-            ToolName::Act => SideEffect::Input,
+            ToolName::Navigate | ToolName::Act => SideEffect::Input,
             ToolName::Session => SideEffect::Session,
         }
     }

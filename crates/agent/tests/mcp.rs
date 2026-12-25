@@ -74,7 +74,7 @@ fn tools_list_matches_the_catalog() {
         .collect();
     assert_eq!(
         names,
-        ["desktop_status", "desktop_observe", "desktop_act", "desktop_approve", "desktop_session"]
+        ["desktop_status", "desktop_observe", "desktop_navigate", "desktop_act", "desktop_approve", "desktop_session"]
     );
 }
 
@@ -152,6 +152,18 @@ fn observe_returns_frame_metadata() {
     let r = call(&mut s, 10, "desktop_observe", json!({}));
     assert_eq!(r["result"]["structuredContent"]["seq"], 1);
     assert_eq!(r["result"]["structuredContent"]["bytes_len"], 16);
+}
+
+#[test]
+fn observe_reports_cursor_and_input_mapping() {
+    let mut s = server();
+    let r = call(&mut s, 11, "desktop_observe", json!({}));
+    let meta = &r["result"]["structuredContent"];
+    // Cursor is rendered into the frame pixels (embedded); explicit state
+    // must still be reported so a model need not guess pixel positions.
+    assert_eq!(meta["cursor"]["rendered"], "embedded-in-frame");
+    assert!(meta["input_mapping"]["frame_width"].is_number());
+    assert!(meta["input_mapping"]["input_width"].is_number());
 }
 
 #[test]
@@ -303,4 +315,47 @@ fn observe_delivers_a_real_png_image() {
     // It decodes as an image of the frame's size.
     let decoded = image::load_from_memory(&data).unwrap();
     assert_eq!((decoded.width(), decoded.height()), (2, 2));
+}
+
+fn blob_frame(x: u32, y: u32) -> Frame {
+    let mut bytes = vec![0u8; (200 * 200 * 4) as usize];
+    for i in 0..6 {
+        let idx = (((y + i) * 200 + x) * 4) as usize;
+        bytes[idx..idx + 4].copy_from_slice(&[255, 255, 255, 255]);
+    }
+    Frame { seq: 1, width: 200, height: 200, bytes, ts_ms: 0 }
+}
+
+#[test]
+fn navigate_converges_under_a_distorted_transform() {
+    // Scripted renderings for target (100,100): each commanded move lands
+    // short (transform ~0.5x+offset); integral correction must converge.
+    let frames = vec![
+        blob_frame(20, 20),
+        blob_frame(60, 60),
+        blob_frame(80, 80),
+        blob_frame(90, 90),
+        blob_frame(95, 95),
+        blob_frame(98, 98),
+    ];
+    let mut s = server_with_capture(FakeCapture::new(frames), FakeApprover::new(Some(Decision::Approve)));
+    call(&mut s, 40, "desktop_session", json!({"command": "start"}));
+    let r = call(&mut s, 41, "desktop_navigate", json!({"x": 100, "y": 100, "tolerance": 3, "max_iters": 6}));
+    let nav = &r["result"]["structuredContent"]["navigate"];
+    assert_eq!(nav["success"], true, "nav: {nav}");
+    assert_eq!(nav["iterations"].as_array().unwrap().len(), 5);
+    assert_eq!(nav["final_detected_frame"]["x"], 98);
+    assert_eq!(nav["final_detected_frame"]["y"], 98);
+    assert_eq!(r["result"]["isError"], false);
+}
+
+#[test]
+fn navigate_fails_honestly_when_the_pointer_never_moves() {
+    let frames = vec![blob_frame(20, 20), blob_frame(20, 20), blob_frame(20, 20)];
+    let mut s = server_with_capture(FakeCapture::new(frames), FakeApprover::new(Some(Decision::Approve)));
+    call(&mut s, 42, "desktop_session", json!({"command": "start"}));
+    let r = call(&mut s, 43, "desktop_navigate", json!({"x": 100, "y": 100}));
+    let nav = &r["result"]["structuredContent"]["navigate"];
+    assert_eq!(nav["success"], false, "nav: {nav}");
+    assert_eq!(r["result"]["isError"], true);
 }

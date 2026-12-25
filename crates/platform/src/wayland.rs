@@ -27,6 +27,9 @@ pub struct WaylandCapture {
     samples: Receiver<Sample>,
     // Kept open for the life of the pipeline; pipewiresrc uses the raw fd.
     _portal_fd: OwnedFd,
+    /// PipeWire stream node id from the screencast session; the
+    /// RemoteDesktop portal needs it to resolve absolute coordinates.
+    stream_id: u32,
     width: u32,
     height: u32,
     seq: u64,
@@ -34,13 +37,33 @@ pub struct WaylandCapture {
 
 impl WaylandCapture {
     pub fn connect() -> IoResult<Self> {
-        gst::init().map_err(other)?;
-
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
             .map_err(other)?;
+        Self::connect_on(&runtime)
+    }
+
+    /// Connect using a caller-owned runtime. The zbus session connection
+    /// spawns its I/O tasks on the first runtime that touches it; dropping
+    /// that runtime wedges every later zbus user (they await replies on a
+    /// connection whose tasks are dead). Callers combining capture with
+    /// other portal clients must share one runtime for the process life.
+    pub fn connect_on(runtime: &tokio::runtime::Runtime) -> IoResult<Self> {
         let (node, fd, width, height) = runtime.block_on(open_portal_stream())?;
+        Self::from_stream(node, fd, width, height)
+    }
+
+    /// Build capture on an already-open portal stream. Used with the combined
+    /// RemoteDesktop+ScreenCast session, where one portal session owns both
+    /// the stream and the input devices.
+    pub fn from_stream(
+        node: u32,
+        fd: std::os::fd::OwnedFd,
+        width: u32,
+        height: u32,
+    ) -> IoResult<Self> {
+        gst::init().map_err(other)?;
 
         let launch = format!(
             "pipewiresrc fd={} path={} do-timestamp=true ! videoconvert ! \
@@ -77,12 +100,17 @@ impl WaylandCapture {
         );
 
         pipeline.set_state(gst::State::Playing).map_err(other)?;
-        Ok(Self { pipeline, samples, _portal_fd: fd, width, height, seq: 0 })
+        Ok(Self { pipeline, samples, _portal_fd: fd, stream_id: node, width, height, seq: 0 })
     }
 
     /// Logical size of the captured stream, for pointer coordinate space.
     pub fn geometry(&self) -> (u32, u32) {
         (self.width, self.height)
+    }
+
+    /// PipeWire node id of the screencast stream (for portal absolute motion).
+    pub fn stream_id(&self) -> u32 {
+        self.stream_id
     }
 }
 
@@ -197,11 +225,11 @@ fn write_token_to(path: &std::path::Path, token: &str) {
     let _ = std::fs::write(path, token);
 }
 
-fn read_token() -> Option<String> {
+pub(crate) fn read_token() -> Option<String> {
     read_token_from(&token_path()?)
 }
 
-fn write_token(token: &str) {
+pub(crate) fn write_token(token: &str) {
     if let Some(path) = token_path() {
         write_token_to(&path, token);
     }

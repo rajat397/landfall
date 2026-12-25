@@ -92,6 +92,20 @@ pub trait Injector {
     /// Apply one action. A failure must leave the machine state unknown, so the
     /// caller must stop the batch rather than continue.
     fn apply(&mut self, action: &Action) -> IoResult<()>;
+
+    /// The pointer position this injector last commanded, in input
+    /// coordinates, when it is known exactly. Backends that cannot know
+    /// (or have not synced) return `None`; callers must not guess.
+    fn pointer_position(&self) -> Option<(i32, i32)> {
+        None
+    }
+
+    /// The input coordinate space size `(width, height)`, or `(0, 0)` when
+    /// unknown. Observation code uses this to map frame pixels to input
+    /// coordinates explicitly instead of assuming they coincide.
+    fn input_size(&self) -> (u32, u32) {
+        (0, 0)
+    }
 }
 
 pub trait Overlay {

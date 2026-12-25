@@ -6,6 +6,7 @@ pub mod approval_ui;
 pub mod audio;
 pub mod audit;
 pub mod mcp;
+pub mod navigate;
 pub mod planner;
 pub mod providers;
 pub mod supervisor;
