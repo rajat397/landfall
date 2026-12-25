@@ -90,13 +90,15 @@ impl Transport for UreqTransport {
                 Ok(response) => return response.into_string().map_err(|e| e.to_string()),
                 // Provider capacity is transient: retry a bounded number of
                 // times, out loud, and never silently.
-                Err(ureq::Error::Status(code @ (429 | 503), response)) if attempt < 2 => {
+                Err(ureq::Error::Status(code @ (429 | 503), response)) if attempt < 3 => {
                     let detail = response.into_string().unwrap_or_default();
                     eprintln!(
                         "landfall: provider busy ({code}) - retrying: {}",
                         detail.lines().next().unwrap_or("").trim()
                     );
-                    std::thread::sleep(std::time::Duration::from_secs(2 * u64::from(attempt + 1)));
+                    // Free-tier cooldowns are minute-scale; 2s/4s cannot cover them.
+                    let delays = [3u64, 12u64, 45u64];
+                    std::thread::sleep(std::time::Duration::from_secs(delays[attempt as usize]));
                     attempt += 1;
                 }
                 // Keep the server's own explanation; "404" alone is useless.
