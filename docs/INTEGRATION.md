@@ -93,3 +93,10 @@ Landfall decides what this action may do now, and the human decides the rest.
 
 Run: `LANDFALL_BASE_URL=... LANDFALL_MODEL=... LANDFALL_API_KEY=... landfall plan "<goal>"`.
 Keys are read from opencode's auth store at test time and never written to the repo.
+
+## AgentID status
+
+Disabled for now (2026-12-25, operator decision): Landfall runs without the
+AgentID wrapper until the core functionalities are verified end to end. The
+mandate smoke script (`tools/agentid_smoke.sh`) is kept working so the
+boundary can be re-enabled without redoing the integration.

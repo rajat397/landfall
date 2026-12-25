@@ -40,10 +40,14 @@ def main(argv: list[str]) -> int:
             if not check:
                 errors.append(f"{name}: done without a check")
                 continue
-            result = subprocess.run(
-                check, shell=True, capture_output=True, text=True,
-                timeout=item.get("timeout", 600), cwd=data.get("root", "."),
-            )
+            try:
+                result = subprocess.run(
+                    check, shell=True, capture_output=True, text=True,
+                    timeout=item.get("timeout", 600), cwd=data.get("root", "."),
+                )
+            except subprocess.TimeoutExpired:
+                errors.append(f"{name}: check timed out after {item.get('timeout', 600)}s")
+                continue
             output = result.stdout + result.stderr
             expect = item.get("expect", "")
             if result.returncode != 0 or expect not in output:
