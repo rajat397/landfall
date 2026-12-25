@@ -29,13 +29,44 @@ tools = [
     {"name": "desktop_session", "action": "landfall.desktop.session", "allowed_args": ["command"], "stage": "write"},
 ]
 json.dump([{**base, **t} for t in tools], open(f"{work}/cfg/tools.json", "w"), indent=1)
-open(f"{work}/cfg/mandate.yaml", "w").write("""agent_id: landfall-desktop-agent
-principal: {type: human, id: operator}
+open(f"{work}/cfg/mandate.yaml", "w").write("""schema_version: agentid-mandate/v1
+id: mnd_landfall
+version: 1
+principal:
+  kind: human
+  issuer: https://accounts.example.com
+  subject: operator
+agent_id: landfall-desktop-agent
 environment: production
+purpose: Authorize Landfall desktop tools through the AgentID wrapper
 allow:
-  systems: [landfall]
+  permissions:
+    - effect: read
+      action: landfall.desktop.status
+      system: landfall
+    - effect: read
+      action: landfall.desktop.observe
+      system: landfall
+    - effect: write
+      action: landfall.desktop.act
+      system: landfall
+    - effect: write
+      action: landfall.desktop.session
+      system: landfall
 deny: []
+require_approval: []
+stage_ceiling: side_effect
+data_classes: []
+session_scope: task
+approver_registry:
+  id: landfall-operators
+  version: 1
+  digest: sha256:0000000000000000000000000000000000000000000000000000000000000000
 expires_at: 2027-01-31T00:00:00Z
+recertify_every: 720h
+evidence_retention: 8760h
+provenance: authored
+trust_source: authored
 """)
 PY
 
