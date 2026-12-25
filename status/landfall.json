@@ -206,9 +206,11 @@
     },
     {
       "id": "popup-approver-wired",
-      "status": "pending",
-      "required": false,
-      "note": "wired as default approver when the sibling binary exists; live click through a real request pending"
+      "status": "done",
+      "required": true,
+      "check": "cargo test -p landfall-agent approval_ui",
+      "expect": "test result: ok",
+      "note": "PopupApprover wired (stdin request -> stdout decision); live click verified with a real payload"
     }
   ]
 }
